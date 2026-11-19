@@ -205,12 +205,12 @@ comptime {
 comptime {
     if (!@import("builtin").is_test) {
         servicez.exportExports(exports);
-        //        @export(&RefineExt.trampoline, .{ .name = "refine_ext_trampoline", .section = ".text.polkavm_export.refine_ext", .linkage = .strong });
+        //        @export(&RefineExt.trampoline, .{ .name = "refine_ext_trampoline", .section = ".text.polkavm_exports.refine_ext", .linkage = .strong });
         //        @export(&RefineExt.metadata, .{ .name = "refine_ext_METADATA", .section = ".polkavm_metadata", .linkage = .strong });
         //
-        //        @export(&ParamAllocExt.trampoline, .{ .name = "param_alloc_ext_trampoline", .section = ".text.polkavm_export.param_alloc_ext", .linkage = .strong });
+        //        @export(&ParamAllocExt.trampoline, .{ .name = "param_alloc_ext_trampoline", .section = ".text.polkavm_exports.param_alloc_ext", .linkage = .strong });
         //        @export(&ParamAllocExt.metadata, .{ .name = "param_alloc_ext_METADATA", .section = ".polkavm_metadata", .linkage = .strong });
-        //        @export(&IsAuthorizedExt.trampoline, .{ .name = "is_authorized_ext_trampoline", .section = ".text.polkavm_export.is_authorized_ext", .linkage = .strong });
+        //        @export(&IsAuthorizedExt.trampoline, .{ .name = "is_authorized_ext_trampoline", .section = ".text.polkavm_exports.is_authorized_ext", .linkage = .strong });
         //        @export(&IsAuthorizedExt.metadata, .{ .name = "is_authorized_ext_METADATA", .section = ".polkavm_metadata", .linkage = .strong });
     }
 }

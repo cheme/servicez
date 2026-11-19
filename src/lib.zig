@@ -4,7 +4,8 @@ pub const scale = @import("scale.zig");
 pub const utils = @import("utils.zig");
 pub const jam = @import("jam.zig");
 
-pub const zig_version_api = 0;
+// TODO try 2??
+pub const zig_version_api = 1;
 
 pub const riscv32 = builtin.target.cpu.arch == .riscv32; // * 2 on riscv64
 pub const riscv64 = builtin.target.cpu.arch == .riscv64;
@@ -86,10 +87,10 @@ pub const ExportDef = struct {
     fn meta(self: ExportDef) []const u8 {
         //const name = @typeName(self.T);
         const padding = if (riscv32) "" else "\n.4byte 0x00\n";
-        const version = "\n.byte 0x00";
-        const s1 = "\n.4byte ";
+        const version = "\n.byte 0x01";
+        const s1 = "\n.8byte ";
         const m = self.name ++ "_METADATA";
-        const s2 = "\n.4byte ";
+        const s2 = "\n.8byte ";
         const t = self.name ++ "_trampoline";
 
         return version ++ s1 ++ m ++ padding ++ s2 ++ t ++ padding;
@@ -111,40 +112,40 @@ pub fn metaExports(exs: []const ExportDef) []const u8 {
     ;
 }
 
-pub fn metaImports(exs: []const ExportDef) []const u8 {
-    // check unique indexes, expect small number of imports
-    comptime {
-        for (exs, 0..) |import1, i|
-            for (exs[i + 1 ..]) |import2|
-                if (import1.T.index == import2.T.index) @compileError("duplicated import index");
-    }
-    var r: []const u8 =
-        \\.pushsection .polkavm_imports,"R",@note
-        \\
-    ;
-    inline for (exs) |e| {
-        r = r ++ e.meta();
-    }
-
-    return r ++
-        \\
-        \\.popsection
-    ;
-}
+//pub fn metaImports(exs: []const ExportDef) []const u8 {
+//    // check unique indexes, expect small number of imports
+//    comptime {
+//        for (exs, 0..) |import1, i|
+//            for (exs[i + 1 ..]) |import2|
+//                if (import1.T.index == import2.T.index) @compileError("duplicated import index");
+//    }
+//    var r: []const u8 =
+//        \\.pushsection .polkavm_imports,"R",@note
+//        \\
+//    ;
+//    inline for (exs) |e| {
+//        r = r ++ e.meta();
+//    }
+//
+//    return r ++
+//        \\
+//        \\.popsection
+//    ;
+//}
 
 pub fn exportExports(exs: []const ExportDef) void {
     inline for (exs) |e| {
-        @export(&e.T.trampoline, .{ .name = e.name ++ "_trampoline", .section = ".text.polkavm_export." ++ e.name, .linkage = .strong });
+        @export(&e.T.trampoline, .{ .name = e.name ++ "_trampoline", .section = ".text.polkavm_exports." ++ e.name, .linkage = .strong });
         @export(&e.T.metadata, .{ .name = e.name ++ "_METADATA", .section = ".polkavm_metadata", .linkage = .strong });
     }
 }
-pub fn exportImports(exs: []const ExportDef) void {
-    inline for (exs) |e| {
-        // TODO should not need this, try remove frme e.meta in metaImport
-        @export(&e.T.trampoline, .{ .name = e.name ++ "_trampoline", .section = ".text.polkavm_import" ++ e.name, .linkage = .strong });
-        @export(&e.T.metadata, .{ .name = e.name ++ "_METADATA", .section = ".polkavm_metadata", .linkage = .strong });
-    }
-}
+//pub fn exportImports(exs: []const ExportDef) void {
+//    inline for (exs) |e| {
+//        // TODO should not need this, try remove frme e.meta in metaImport
+//        @export(&e.T.trampoline, .{ .name = e.name ++ "_trampoline", .section = ".text.polkavm_import" ++ e.name, .linkage = .strong });
+//        @export(&e.T.metadata, .{ .name = e.name ++ "_METADATA", .section = ".polkavm_metadata", .linkage = .strong });
+//    }
+//}
 
 // TODO see if rust impl would allow 0 or 1 so can be just u1
 pub const ConsoleStream = enum(u2) {
@@ -185,4 +186,8 @@ test "compact_integers_encoded_as_expected" {
         const r = try scale.CompactInt.decode(64, &in_read);
         try expectEqual(t[0], r);
     }
+}
+
+test {
+    _ = @import("guests/prime.zig").tests;
 }

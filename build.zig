@@ -24,7 +24,6 @@ fn exeExample(
         .linkage = .static,
         .use_lld = true,
     });
-
     test_z_exe.link_emit_relocs = true; // emit reloc needed for polkavm linker
     test_z_exe.pie = true;
     test_z_exe.lto = .none;
@@ -87,6 +86,17 @@ fn soExample(
     // -- TODO    test_z_exe.link_data_sections = true;
     // -- TODO test_z_exe.link_function_sections = true;
 
+    //    const cp = test_z_exe.addObjCopy(.{
+    //        .basename = null,
+    //        .format = null,
+    //        .only_section = null,
+    //        .pad_to = null,
+    //        .compress_debug = false,
+    //        .strip = .none,
+    //        .separate_debug_file = null,
+    //    });
+    //    const ib = b.addInstallBinFile(cp.getOutput(), "main2");
+    // produce a
     b.installArtifact(test_z_exe);
 }
 
@@ -99,8 +109,9 @@ pub fn build(b: *std.Build) void {
         .target = target,
     });
 
-    exeExample(b, "test_z", "src/guests/test_z.zig", target, optimize, mod);
-    exeExample(b, "example-hello-world", "src/guests/example-hello-world.zig", target, optimize, mod);
+    soExample(b, "prime", "src/guests/prime.zig", target, optimize, mod);
+    soExample(b, "test_z", "src/guests/test_z.zig", target, optimize, mod);
+    soExample(b, "example-hello-world", "src/guests/example-hello-world.zig", target, optimize, mod);
     soExample(b, "mt", "src/guests/mt.zig", target, optimize, mod);
 
     //const tools_step = b.step("tools", "Compiles all tools required in the build process");

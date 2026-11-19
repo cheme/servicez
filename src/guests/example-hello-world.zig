@@ -158,10 +158,10 @@ const exports_imports: []const servicez.ExportDef =
 comptime {
     //asm (servicez.metaExports(exports_imports));
     asm (servicez.metaExports(exports));
-    asm (servicez.metaImports(imports));
+    //asm (servicez.metaImports(imports));
     if (!@import("builtin").is_test) {
         servicez.exportExports(exports);
-        servicez.exportImports(imports);
+        //servicez.exportImports(imports);
     }
 }
 

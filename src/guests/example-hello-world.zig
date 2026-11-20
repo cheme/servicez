@@ -1,3 +1,23 @@
+//#![no_std]
+//#![no_main]
+//
+//#[panic_handler]
+//fn panic(_info: &core::panic::PanicInfo) -> ! {
+//    unsafe {
+//        core::arch::asm!("unimp", options(noreturn));
+//    }
+//}
+//
+//#[polkavm_derive::polkavm_import]
+//extern "C" {
+//    fn get_third_number() -> u32;
+//}
+//
+//#[polkavm_derive::polkavm_export]
+//extern "C" fn add_numbers(a: u32, b: u32) -> u32 {
+//    a + b + unsafe { get_third_number() }
+//}
+
 const servicez = @import("servicez");
 const std = @import("std");
 const ReturnTy = servicez.ReturnTy;
@@ -22,7 +42,8 @@ const GetThirdNumber = struct {
     // TODO is v2 in rust proc macro
     pub const index = std.hash.XxHash32.hash(0, metadata_symbol);
     pub const metadata = servicez.metaToExtern(servicez.ExternMetadata{
-        .version = zig_version_api,
+        // TODO fn for import forcing v2
+        .version = 2,
         .flags = 0,
         .symbol_length = metadata_symbol.len,
         .symbol = metadata_symbol,
@@ -100,7 +121,8 @@ fn getThirdNumber() u32 {
 const AddNumbers = struct {
     pub const metadata_symbol: []const u8 = "add_numbers";
     pub const metadata = servicez.metaToExtern(servicez.ExternMetadata{
-        .version = zig_version_api,
+        // TODO fn for import forcing v2
+        .version = 1,
         .flags = 0,
         .symbol_length = metadata_symbol.len,
         .symbol = metadata_symbol,
@@ -158,10 +180,10 @@ const exports_imports: []const servicez.ExportDef =
 comptime {
     //asm (servicez.metaExports(exports_imports));
     asm (servicez.metaExports(exports));
-    //asm (servicez.metaImports(imports));
+    asm (servicez.metaImports2(imports));
     if (!@import("builtin").is_test) {
         servicez.exportExports(exports);
-        //servicez.exportImports(imports);
+        servicez.exportImports(imports);
     }
 }
 

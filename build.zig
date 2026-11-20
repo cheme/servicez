@@ -147,9 +147,22 @@ pub fn build(b: *std.Build) void {
         }),
     });
 
+    const prime_unit_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/guests/prime.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "servicez", .module = mod },
+            },
+        }),
+    });
+
     const run_test_z_unit_tests = b.addRunArtifact(test_z_unit_tests);
+    const run_prime_unit_tests = b.addRunArtifact(prime_unit_tests);
 
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_lib_unit_tests.step);
     test_step.dependOn(&run_test_z_unit_tests.step);
+    test_step.dependOn(&run_prime_unit_tests.step);
 }

@@ -287,5 +287,5 @@ test "check_primes" {
         std.debug.print("\n{any}\n", .{firts.vals[0..firts.nb]});
         try std.testing.expectEqual(nb, firts.nb);
     }
-    std.debug.assert(false);
+    //std.debug.assert(false);
 }

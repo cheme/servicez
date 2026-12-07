@@ -41,16 +41,15 @@ const GetThirdNumber = struct {
     //extern fn GetThirdNumber() u32;
     // TODO is v2 in rust proc macro
     pub const index = std.hash.XxHash32.hash(0, metadata_symbol);
-    pub const metadata = servicez.metaToExtern(servicez.ExternMetadata{
-        // TODO fn for import forcing v2
-        .version = 2,
+    pub const metadata_enc = servicez.externMetadataEnc(metadata);
+    const metadata = servicez.ExternMetadata{
+        .version = 1,
         .flags = 0,
-        .symbol_length = metadata_symbol.len,
         .symbol = metadata_symbol,
         .input_regs = 0,
         .output_regs = 1,
         .index = index,
-    });
+    };
     // TODO should use @export like for exports.
     pub noinline fn trampoline(
         a0: Reg,
@@ -71,12 +70,22 @@ const GetThirdNumber = struct {
         //    :
         //    : .{});
 
+        //        var ret1: Reg = undefined;
+        //        var ret2: Reg = undefined;
+        //             [ret2] "={rax}" (-> ReturnTy),
         // TODO 0x01 from a metadata actual index
         //return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.4byte " ++ metadata_symbol ++ "_METADATA\n"
-        //return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.4byte " ++ metadata_symbol ++ "_METADATA\n"
-        return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.4byte " ++ std.fmt.comptimePrint("{}", .{index}) ++ "\n"
-            : [ret] "=rdi" (-> ReturnTy),
-            :
+        // TODO two imports : do we need 4 last bytes padding?? return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.8byte " ++ metadata_symbol ++ "_METADATA\n\n.4byte 0\n"
+        return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.8byte " ++ metadata_symbol ++ "_METADATA\n\n.4byte 0\n"
+                //return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\nauipc zero, %pcrelhi(" ++ metadata_symbol ++ "_METADATA)\n\n.4byte 0\n"
+                //return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.4byte " ++ metadata_symbol ++ "_METADATA\n"
+            : [ret1] "={A0}" (-> ReturnTy),
+            : [a0] "{A0}" (a0),
+              [a1] "{A1}" (a1),
+              [a2] "{A2}" (a2),
+              [a3] "{A3}" (a3),
+              [a4] "{A4}" (a4),
+              [a5] "{A5}" (a5),
             : .{});
 
         //asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.4byte test_METADATA\n");
@@ -97,6 +106,22 @@ const GetThirdNumber = struct {
         //              [a5] "r11" (a5),
         //            : .{});
     }
+
+    //extern "C" fn trampoline(
+    //            a0: u64,
+    //            a1: u64,
+    //            a2: u64,
+    //            a3: u64,
+    //            a4: u64,
+    //            a5: u64,
+    //        ) -> ::polkavm_derive::default_abi::private::PackedReturnTy {
+    //            let mut out0: u64;
+    //            let mut out1: u64;
+    //            unsafe {
+    //                asm ! (".insn r 0xb, 0, 0, zero, zero, zero\n\nauipc zero, %pcrel_hi({8})\n\n.4byte 0\n" , in ("a0") a0 , in ("a1") a1 , in ("a2") a2 , in ("a3") a3 , in ("a4") a4 , in ("a5") a5 , lateout ("a0") out0 , lateout ("a1") out1 , sym METADATA);
+    //            }
+    //            ::polkavm_derive::default_abi::private::PackedReturnTy(out0, out1)
+    //        }
 
     //        Reg::A0 => rdi,
     //        Reg::A1 => rax,
@@ -120,15 +145,15 @@ fn getThirdNumber() u32 {
 
 const AddNumbers = struct {
     pub const metadata_symbol: []const u8 = "add_numbers";
-    pub const metadata = servicez.metaToExtern(servicez.ExternMetadata{
-        // TODO fn for import forcing v2
+    pub const metadata_enc = servicez.externMetadataEnc(metadata);
+    const metadata = servicez.ExternMetadata{
         .version = 1,
         .flags = 0,
-        .symbol_length = metadata_symbol.len,
         .symbol = metadata_symbol,
         .input_regs = 2,
         .output_regs = 1,
-    });
+        .index = null,
+    };
 
     pub fn trampoline(
         a0: Reg,

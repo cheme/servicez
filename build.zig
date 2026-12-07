@@ -109,10 +109,11 @@ pub fn build(b: *std.Build) void {
         .target = target,
     });
 
-    soExample(b, "prime", "src/guests/prime.zig", target, optimize, mod);
-    soExample(b, "test_z", "src/guests/test_z.zig", target, optimize, mod);
+    // TODO restore others
+    //    soExample(b, "prime", "src/guests/prime.zig", target, optimize, mod);
+    //    soExample(b, "test_z", "src/guests/test_z.zig", target, optimize, mod);
     soExample(b, "example-hello-world", "src/guests/example-hello-world.zig", target, optimize, mod);
-    soExample(b, "mt", "src/guests/mt.zig", target, optimize, mod);
+    //    soExample(b, "mt", "src/guests/mt.zig", target, optimize, mod);
 
     //const tools_step = b.step("tools", "Compiles all tools required in the build process");
     //tools_step.dependOn(&test_z_exe.step);

@@ -40,7 +40,7 @@ const GetThirdNumber = struct {
     pub const metadata_symbol: []const u8 = "get_third_number";
     //extern fn GetThirdNumber() u32;
     // TODO is v2 in rust proc macro
-    pub const index = std.hash.XxHash32.hash(0, metadata_symbol);
+    //    pub const index = std.hash.XxHash32.hash(0, metadata_symbol);
     pub const metadata_enc = servicez.externMetadataEnc(metadata);
     const metadata = servicez.ExternMetadata{
         .version = 1,
@@ -48,7 +48,7 @@ const GetThirdNumber = struct {
         .symbol = metadata_symbol,
         .input_regs = 0,
         .output_regs = 1,
-        .index = index,
+        .index = null,
     };
     // TODO should use @export like for exports.
     pub noinline fn trampoline(
@@ -59,26 +59,7 @@ const GetThirdNumber = struct {
         a4: Reg,
         a5: Reg,
     ) callconv(.c) ReturnTy {
-        _ = .{ a0, a1, a2, a3, a4, a5 };
-        //    11f0:0000000b          .insn 4, 0x000b
-        //    11f4:00002017          auipc zero,0x2
-        //    11f8:8082                ret
-
-        //return asm (".insn r 0xb, 0, 0, zero, zero, zero\n\nauipc zero, %pcrel_hi(%[ret])\n"
-        //return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n"
-        //    : [ret] "=rdi" (-> ReturnTy),
-        //    :
-        //    : .{});
-
-        //        var ret1: Reg = undefined;
-        //        var ret2: Reg = undefined;
-        //             [ret2] "={rax}" (-> ReturnTy),
-        // TODO 0x01 from a metadata actual index
-        //return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.4byte " ++ metadata_symbol ++ "_METADATA\n"
-        // TODO two imports : do we need 4 last bytes padding?? return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.8byte " ++ metadata_symbol ++ "_METADATA\n\n.4byte 0\n"
-        return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.8byte " ++ metadata_symbol ++ "_METADATA\n\n.4byte 0\n"
-                //return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\nauipc zero, %pcrelhi(" ++ metadata_symbol ++ "_METADATA)\n\n.4byte 0\n"
-                //return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.4byte " ++ metadata_symbol ++ "_METADATA\n"
+        return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.8byte " ++ metadata_symbol ++ "_METADATA\n\n"
             : [ret1] "={A0}" (-> ReturnTy),
             : [a0] "{A0}" (a0),
               [a1] "{A1}" (a1),
@@ -87,24 +68,6 @@ const GetThirdNumber = struct {
               [a4] "{A4}" (a4),
               [a5] "{A5}" (a5),
             : .{});
-
-        //asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.4byte test_METADATA\n");
-        //return 5;
-        //return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\nauipc zero, %pcrel_hi(%[tes])\n"
-        //    : [ret] "=rdi" (-> ReturnTy),
-        //    : [tes] "rdi" (a),
-        //    : .{});
-
-        // asm (".insn r 0xb, 0, 0, zero, zero, zero\n\nauipc zero, %pcrel_hi({8})\n"
-        //        return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\nauipc zero, %pcrel_hi(%[ret])\n"
-        //            : [ret] "=&r8" (-> ReturnTy),
-        //            : [a0] "rdi" (a0),
-        //              [a1] "rax" (a1),
-        //              [a2] "rdx" (a2),
-        //              [a3] "rbp" (a3),
-        //              [a4] "r10" (a4),
-        //              [a5] "r11" (a5),
-        //            : .{});
     }
 
     //extern "C" fn trampoline(
@@ -163,15 +126,17 @@ const AddNumbers = struct {
         a4: Reg,
         a5: Reg,
     ) callconv(.c) ReturnTy {
-        _ = .{ a2, a3, a4, a5 };
+        _ = .{ a0, a1, a2, a3, a4, a5 };
+
         const a = a0;
         const b = a1;
-        //        const c = GetThirdNumber.GetThirdNumber();
-        const c = GetThirdNumber.trampoline(a0, a1, a2, a3, a4, a5);
+        //const c = 35;
         //const c = getThirdNumber();
-        //const c = GetThirdNumber.trampoline();
-
-        // TODO differnt for u64?
+        //const c = GetThirdNumber.GetThirdNumber();
+        const c = GetThirdNumber.trampoline(a0, a1, a2, a3, a4, a5);
+        //        //const c = GetThirdNumber.trampoline();
+        //
+        //        // TODO differnt for u64?
         return @intCast(a + b + c);
 
         //return ((@as(u64, @intFromPtr(&ok_auth)) << 32) | @as(u64, @sizeOf(@TypeOf(ok_auth))));

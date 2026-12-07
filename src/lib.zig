@@ -5,10 +5,8 @@ pub const utils = @import("utils.zig");
 pub const jam = @import("jam.zig");
 
 pub const zig_version_api = 1;
-// todo no use naming dyn??
-pub const polkavm_export_section = ".polkavm_dyn_export";
-// todo no use naming dyn??
-pub const polkavm_import_section = ".polkavm_dyn_import";
+pub const polkavm_export_section = ".polkavm_exports";
+pub const polkavm_import_section = ".polkavm_imports";
 pub const polkavm_metadata_section = ".polkavm_metadata_dyn";
 
 pub const riscv32 = builtin.target.cpu.arch == .riscv32; // * 2 on riscv64

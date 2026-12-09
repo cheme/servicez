@@ -102,9 +102,36 @@ const GetThirdNumber = struct {
 
 };
 
-fn getThirdNumber() u32 {
-    return 1;
-}
+const GetFourthNumber = struct {
+    pub const metadata_symbol: []const u8 = "get_fourth_number";
+    pub const metadata_enc = servicez.externMetadataEnc(metadata);
+    const metadata = servicez.ExternMetadata{
+        .version = 1,
+        .flags = 0,
+        .symbol = metadata_symbol,
+        .input_regs = 1,
+        .output_regs = 1,
+        .index = null,
+    };
+    pub noinline fn trampoline(
+        a0: Reg,
+        a1: Reg,
+        a2: Reg,
+        a3: Reg,
+        a4: Reg,
+        a5: Reg,
+    ) callconv(.c) ReturnTy {
+        return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.8byte " ++ metadata_symbol ++ "_METADATA\n\n"
+            : [ret1] "={A0}" (-> ReturnTy),
+            : [a0] "{A0}" (a0),
+              [a1] "{A1}" (a1),
+              [a2] "{A2}" (a2),
+              [a3] "{A3}" (a3),
+              [a4] "{A4}" (a4),
+              [a5] "{A5}" (a5),
+            : .{});
+    }
+};
 
 const AddNumbers = struct {
     pub const metadata_symbol: []const u8 = "add_numbers";
@@ -143,32 +170,50 @@ const AddNumbers = struct {
     }
 };
 
+const AddRemNumbers = struct {
+    pub const metadata_symbol: []const u8 = "add_rem_numbers";
+    pub const metadata_enc = servicez.externMetadataEnc(metadata);
+    const metadata = servicez.ExternMetadata{
+        .version = 1,
+        .flags = 0,
+        .symbol = metadata_symbol,
+        .input_regs = 2,
+        .output_regs = 1,
+        .index = null,
+    };
+
+    pub fn trampoline(
+        a0: Reg,
+        a1: Reg,
+        a2: Reg,
+        a3: Reg,
+        a4: Reg,
+        a5: Reg,
+    ) callconv(.c) ReturnTy {
+        _ = .{ a0, a1, a2, a3, a4, a5 };
+
+        const a = a0;
+        const b = a1;
+        const threshold = a2;
+        const c = GetThirdNumber.trampoline(a0, a1, a2, a3, a4, a5);
+        const d = GetFourthNumber.trampoline(threshold, a1, a2, a3, a4, a5);
+        return @intCast(a + b + c - d);
+    }
+};
+
 const exports: []const servicez.ExportDef =
     &.{
         .{ .T = AddNumbers, .name = "add_numbers" },
+        .{ .T = AddRemNumbers, .name = "add_rem_numbers" },
     };
 
 const imports: []const servicez.ExportDef =
     &.{
         .{ .T = GetThirdNumber, .name = "get_third_number" },
-    };
-
-fn importsIx(imps: []const servicez.ExportDef, T: type) comptime_int {
-    for (0..imps.len) |i| {
-        if (imps[i].T == T) return i;
-    }
-
-    @compileError("import fn not in import declaration");
-}
-
-const exports_imports: []const servicez.ExportDef =
-    &.{
-        .{ .T = AddNumbers, .name = "add_numbers" },
-        .{ .T = GetThirdNumber, .name = "get_third_number" },
+        .{ .T = GetFourthNumber, .name = "get_fourth_number" },
     };
 
 comptime {
-    //asm (servicez.metaExports(exports_imports));
     asm (servicez.metaExports(exports));
     asm (servicez.metaImports2(imports));
     if (!@import("builtin").is_test) {
@@ -176,23 +221,3 @@ comptime {
         servicez.exportImports(imports);
     }
 }
-
-//#![no_std]
-//#![no_main]
-//
-//#[panic_handler]
-//fn panic(_info: &core::panic::PanicInfo) -> ! {
-//    unsafe {
-//        core::arch::asm!("unimp", options(noreturn));
-//    }
-//}
-//
-//#[polkavm_derive::polkavm_import]
-//extern "C" {
-//    fn get_third_number() -> u32;
-//}
-//
-//#[polkavm_derive::polkavm_export]
-//extern "C" fn add_numbers(a: u32, b: u32) -> u32 {
-//    a + b + unsafe { get_third_number() }
-//}

@@ -138,7 +138,7 @@ pub fn metaImports2(exs: []const ExportDef) []const u8 {
     comptime {
         for (exs, 0..) |import1, i|
             for (exs[i + 1 ..]) |import2|
-                if (import1.T.index == import2.T.index) @compileError("duplicated import index");
+                if (@hasField(import1.T, "index") and @hasField(import2.T, "index") and import1.T.index == import2.T.index) @compileError("duplicated import index");
     }
     var r: []const u8 = ".pushsection " ++ polkavm_import_section ++
         \\,"R",@note

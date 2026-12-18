@@ -10,6 +10,7 @@ mkdir -p guests_out
 ./polkavm/target/debug/polkatool link  "$(ar t ./zig-out/lib/libmt.a)" -o guests_out/mt64.pvm
 ./polkavm/target/debug/polkatool link  "$(ar t ./zig-out/lib/libslh_dsa_verify.a)" -o guests_out/slh_dsa_verify.pvm
 ./polkavm/target/debug/polkatool link  "$(ar t ./zig-out/lib/libjam_render.a)" -o guests_out/jam_render.pvm
+./polkavm/target/debug/polkatool link  "$(ar t ./zig-out/lib/libsigned_jam_service.a)" -o guests_out/signed_jam_service.pvm
 # Rust guest service forwarding to the Zig blobs (built by polkavm/guest-programs/build-examples.sh).
 if [ ! -f polkavm/guest-programs/output/signed-jam-service.polkavm ]; then
     echo "missing polkavm/guest-programs/output/signed-jam-service.polkavm (build guest-programs signed-jam-service first)" >&2
@@ -18,6 +19,7 @@ fi
 cp guests_out/hello64.pvm polkavm/guest-programs/output/example-hello-world.polkavm
 cp guests_out/slh_dsa_verify.pvm polkavm/guest-programs/output/slh-dsa-verify.polkavm
 cp guests_out/jam_render.pvm polkavm/guest-programs/output/jam-render.polkavm
+cp guests_out/signed_jam_service.pvm polkavm/guest-programs/output/signed-jam-service-zig.polkavm
 #
 #./polkavm/target/debug/polkatool link  ./zig-out/bin/test_z -o guests_out/test_z64.pvm
 #./polkavm/target/debug/polkatool link  ./zig-out/bin/example-hello-world -o  guests_out/hello64.pvm
@@ -28,4 +30,5 @@ cargo run -p hello-world-host
 cargo run -p slh-dsa-verify-host
 cargo run -p jam-render-host
 cargo run -p signed-jam-service-host
+cargo run -p signed-jam-service-zig-host
 cd ..

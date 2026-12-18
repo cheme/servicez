@@ -162,19 +162,11 @@ test "compact_integers_encoded_as_expected" {
 
 /// Signature of every PVM trampoline: six input registers, packed two-register
 /// return value.
-pub const TrampolineFn = @Fn(
-    &.{ Reg, Reg, Reg, Reg, Reg, Reg },
-    &[_]std.lang.Type.Fn.ParamAttributes{ .{}, .{}, .{}, .{}, .{}, .{} },
-    ReturnTy,
-    std.lang.Type.Fn.Attributes{ .@"callconv" = std.lang.CallingConvention.c },
-);
-
-/// Calling convention used by trampolines (C ABI on the current target).
-pub const is_riscv = builtin.target.cpu.arch == .riscv64 or builtin.target.cpu.arch == .riscv32;
+pub const TrampolineFn = fn (Reg, Reg, Reg, Reg, Reg, Reg) callconv(.c) ReturnTy;
 
 /// Call a PVM import by symbol name through an inline `ecalli`.
 pub fn callImport(comptime name: []const u8, a0: Reg, a1: Reg, a2: Reg, a3: Reg, a4: Reg, a5: Reg) ReturnTy {
-    if (comptime is_riscv) {
+    if (comptime riscv32 or riscv64) {
         return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.8byte " ++ name ++ "_METADATA\n\n"
             : [ret] "={A0}" (-> ReturnTy),
             : [a0] "{A0}" (a0),
@@ -189,8 +181,7 @@ pub fn callImport(comptime name: []const u8, a0: Reg, a1: Reg, a2: Reg, a3: Reg,
 }
 
 /// Build the ABI struct type describing an import or export: the metadata
-/// symbol, its encoded metadata blob, the trampoline function pointer and the
-/// register counts. Generated with `@Struct` and `@Fn`.
+/// symbol, the trampoline function pointer and its encoded metadata blob.
 fn makeAbi(comptime name: []const u8, comptime input_regs: u8, comptime output_regs: u8, comptime trampoline: *const TrampolineFn) type {
     const meta = externMetadataEnc(.{
         .version = 1,
@@ -203,77 +194,55 @@ fn makeAbi(comptime name: []const u8, comptime input_regs: u8, comptime output_r
     const meta_val: @TypeOf(meta) = meta;
     const name_val: []const u8 = name;
     const tramp_val: *const TrampolineFn = trampoline;
-    const in_val: u8 = input_regs;
-    const out_val: u8 = output_regs;
-    const field_names = [_][:0]const u8{ "metadata_symbol", "trampoline", "metadata_enc", "input_regs", "output_regs" };
-    const field_types = [_]type{ []const u8, *const TrampolineFn, @TypeOf(meta), u8, u8 };
+    const field_names = [_][:0]const u8{ "metadata_symbol", "trampoline", "metadata_enc" };
+    const field_types = [_]type{ []const u8, *const TrampolineFn, @TypeOf(meta) };
     const attrs = [_]std.lang.Type.Struct.FieldAttributes{
         .{ .@"comptime" = true, .default_value_ptr = @ptrCast(&name_val) },
         .{ .@"comptime" = true, .default_value_ptr = @ptrCast(&tramp_val) },
         .{ .@"comptime" = true, .default_value_ptr = @ptrCast(&meta_val) },
-        .{ .@"comptime" = true, .default_value_ptr = @ptrCast(&in_val) },
-        .{ .@"comptime" = true, .default_value_ptr = @ptrCast(&out_val) },
     };
     return @Struct(.auto, null, &field_names, &field_types, &attrs);
 }
 
-/// ABI kind: import (`.polkavm_imports`) or export (`.polkavm_exports`).
-pub const AbiKind = enum { imp, exp };
-
 /// Generate an import type from only its name and register counts. The
-/// trampoline body calls `callImport`, and the returned type exposes
-/// `trampoline`, `metadata_enc`, `metadata_symbol`, `input_regs`,
-/// `output_regs` and `abi_kind`.
+/// trampoline body calls `callImport`.
 pub fn Import(comptime name: []const u8, comptime in_regs: u8, comptime out_regs: u8) type {
     const Impl = struct {
         fn call(a0: Reg, a1: Reg, a2: Reg, a3: Reg, a4: Reg, a5: Reg) callconv(.c) ReturnTy {
             return callImport(name, a0, a1, a2, a3, a4, a5);
         }
     };
-    const ABI = makeAbi(name, in_regs, out_regs, &Impl.call);
-    return selfRegister(name, .imp, ABI);
+    return registerAbi(name, true, makeAbi(name, in_regs, out_regs, &Impl.call));
 }
 
 /// Generate an export type from only its name, register counts and target
 /// implementation function.
 pub fn Export(comptime name: []const u8, comptime in_regs: u8, comptime out_regs: u8, comptime impl: *const TrampolineFn) type {
-    const ABI = makeAbi(name, in_regs, out_regs, impl);
-    return selfRegister(name, .exp, ABI);
-}
-
-fn abiSection(comptime name: []const u8, comptime kind: AbiKind) []const u8 {
-    const section = if (kind == .imp) ".polkavm_imports" else ".polkavm_exports";
-    const flags = if (kind == .imp) "R" else "Ra";
-    const padding = if (riscv32) "" else "\n.4byte 0\n";
-    return ".pushsection " ++ section ++ ",\"" ++ flags ++ "\",@note\n" ++
-        "\n.byte 0x01" ++
-        "\nauipc zero, %pcrel_hi(" ++ name ++ "_METADATA)" ++ padding ++
-        "\nauipc zero, %pcrel_hi(" ++ name ++ "_trampoline)" ++ padding ++
-        "\n.popsection\n";
-}
-
-fn abiSymbols(comptime kind: AbiKind) []const u8 {
-    return if (kind == .imp) ".text.polkavm_imports" else ".text.polkavm_exports";
+    return registerAbi(name, false, makeAbi(name, in_regs, out_regs, impl));
 }
 
 /// Wrap a generated ABI struct in a type that registers itself: when the
 /// returned type is referenced, its `comptime` block emits the note section
 /// entry and the exported trampoline + metadata symbols (skipped in native
 /// tests).
-fn selfRegister(comptime name: []const u8, comptime kind: AbiKind, comptime ABI: type) type {
+fn registerAbi(comptime name: []const u8, comptime is_import: bool, comptime ABI: type) type {
     return struct {
-        pub const abi: ABI = .{};
-        pub const metadata_symbol: []const u8 = abi.metadata_symbol;
+        const abi: ABI = .{};
         pub const metadata_enc = abi.metadata_enc;
         pub const trampoline = abi.trampoline;
-        pub const input_regs: u8 = abi.input_regs;
-        pub const output_regs: u8 = abi.output_regs;
-        pub const abi_kind: AbiKind = kind;
 
         comptime {
             if (!builtin.is_test) {
-                asm (abiSection(name, kind));
-                @export(trampoline, .{ .name = name ++ "_trampoline", .section = abiSymbols(kind) ++ name, .linkage = .strong });
+                const section = if (is_import) ".polkavm_imports" else ".polkavm_exports";
+                const flags = if (is_import) "R" else "Ra";
+                const padding = if (riscv32) "" else "\n.4byte 0\n";
+                const symbols = if (is_import) ".text.polkavm_imports" else ".text.polkavm_exports";
+                asm (".pushsection " ++ section ++ ",\"" ++ flags ++ "\",@note\n" ++
+                        "\n.byte 0x01" ++
+                        "\nauipc zero, %pcrel_hi(" ++ name ++ "_METADATA)" ++ padding ++
+                        "\nauipc zero, %pcrel_hi(" ++ name ++ "_trampoline)" ++ padding ++
+                        "\n.popsection\n");
+                @export(trampoline, .{ .name = name ++ "_trampoline", .section = symbols ++ name, .linkage = .strong });
                 @export(&metadata_enc, .{ .name = name ++ "_METADATA", .section = ".polkavm_metadata_dyn", .linkage = .strong });
             }
         }

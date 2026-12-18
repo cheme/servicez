@@ -129,6 +129,7 @@ pub fn build(b: *std.Build) void {
     soExample(b, "test_z", "src/guests/test_z.zig", target, optimize, mod);
     soExample(b, "example-hello-world", "src/guests/example-hello-world.zig", target, optimize, mod);
     soExample(b, "mt", "src/guests/mt.zig", target, optimize, mod);
+    soExample(b, "jam_render", "src/guests/jam_render.zig", target, optimize, mod);
     soExampleWithImports(b, "slh_dsa_verify", "src/guests/slh_dsa_verify.zig", target, optimize, mod, &.{
         .{ .name = "slh_dsa", .module = slh_dsa_mod },
     });
@@ -189,13 +190,26 @@ pub fn build(b: *std.Build) void {
         }),
     });
 
+    const jam_render_unit_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/guests/jam_render.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "servicez", .module = mod },
+            },
+        }),
+    });
+
     const run_test_z_unit_tests = b.addRunArtifact(test_z_unit_tests);
     const run_prime_unit_tests = b.addRunArtifact(prime_unit_tests);
     const run_slh_dsa_unit_tests = b.addRunArtifact(slh_dsa_unit_tests);
+    const run_jam_render_unit_tests = b.addRunArtifact(jam_render_unit_tests);
 
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_lib_unit_tests.step);
     test_step.dependOn(&run_test_z_unit_tests.step);
     test_step.dependOn(&run_prime_unit_tests.step);
     test_step.dependOn(&run_slh_dsa_unit_tests.step);
+    test_step.dependOn(&run_jam_render_unit_tests.step);
 }

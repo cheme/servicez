@@ -547,7 +547,7 @@ pub fn typeApply(T: type, callback: anytype) anyerror!void {
         //@compileLog(type_info_child);
         const osize = try callback.onStartSeq();
         if (osize) |s| {
-            if (s >= type_info_child.len) {
+            if (s > type_info_child.len) {
                 return DecodeError.InvalidEncoding;
             }
             if (type_info_child.child == u8) {

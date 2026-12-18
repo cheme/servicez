@@ -129,13 +129,21 @@ pub fn build(b: *std.Build) void {
         .root_source_file = b.path("src/example/store.zig"),
         .target = target,
     });
+    const example_format_mod = b.addModule("example_format", .{
+        .root_source_file = b.path("src/example/output_format.zig"),
+        .target = target,
+    });
 
     soExample(b, "prime", "src/guests/prime.zig", target, optimize, mod);
     soExample(b, "test_z", "src/guests/test_z.zig", target, optimize, mod);
     soExample(b, "example-hello-world", "src/guests/example-hello-world.zig", target, optimize, mod);
     soExample(b, "mt", "src/guests/mt.zig", target, optimize, mod);
-    soExample(b, "jam_render", "src/guests/jam_render.zig", target, optimize, mod);
-    soExample(b, "signed_jam_service", "src/guests/signed_jam_service.zig", target, optimize, mod);
+    soExampleWithImports(b, "jam_render", "src/guests/jam_render.zig", target, optimize, mod, &.{
+        .{ .name = "example_format", .module = example_format_mod },
+    });
+    soExampleWithImports(b, "signed_jam_service", "src/guests/signed_jam_service.zig", target, optimize, mod, &.{
+        .{ .name = "example_format", .module = example_format_mod },
+    });
     soExampleWithImports(b, "linking_service", "src/guests/linking_service.zig", target, optimize, mod, &.{
         .{ .name = "example_store", .module = example_store_mod },
     });
@@ -215,6 +223,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .imports = &.{
                 .{ .name = "servicez", .module = mod },
+                .{ .name = "example_format", .module = example_format_mod },
             },
         }),
     });
@@ -226,6 +235,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .imports = &.{
                 .{ .name = "servicez", .module = mod },
+                .{ .name = "example_format", .module = example_format_mod },
             },
         }),
     });

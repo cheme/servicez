@@ -172,6 +172,10 @@ fn typeKind(comptime T: type) TypeKind {
             .wide
         else
             @compileError("unsupported PVM register width: " ++ @typeName(T)),
+        .@"enum" => |info| if (@bitSizeOf(info.tag_type) <= @bitSizeOf(Reg))
+            .scalar
+        else
+            @compileError("unsupported PVM enum tag width: " ++ @typeName(T)),
         .pointer => |info| if (info.size == .slice) .slice else .scalar,
         else => @compileError("unsupported PVM register type: " ++ @typeName(T)),
     };
@@ -195,6 +199,15 @@ pub fn registerCount(comptime T: type) u8 {
 fn scalarToReg(comptime T: type, value: T) Reg {
     return switch (@typeInfo(T)) {
         .bool => @intFromBool(value),
+        .@"enum" => |info| blk: {
+            const tag_value = @backingInt(value);
+            if (comptime @typeInfo(info.tag_type).int.signedness == .signed) {
+                const SignedReg = @Int(.signed, @bitSizeOf(Reg));
+                const wide: SignedReg = @intCast(tag_value);
+                break :blk @bitCast(wide);
+            }
+            break :blk @intCast(tag_value);
+        },
         .int => |info| if (info.signedness == .signed) blk: {
             // Sign-extend signed arguments to a full register, matching the
             // Rust `IntoHost` mapping (`value as i64 as u64`).
@@ -213,6 +226,15 @@ fn scalarToReg(comptime T: type, value: T) Reg {
 fn regToScalar(comptime T: type, r: Reg) T {
     return switch (@typeInfo(T)) {
         .bool => r != 0,
+        .@"enum" => |info| blk: {
+            const Tag = info.tag_type;
+            const tag: Tag = if (comptime @typeInfo(Tag).int.signedness == .signed) blk2: {
+                const SignedReg = @Int(.signed, @bitSizeOf(Reg));
+                const wide: SignedReg = @bitCast(r);
+                break :blk2 @truncate(wide);
+            } else @truncate(r);
+            break :blk @fromBackingInt(@intCast(tag));
+        },
         .int => |info| if (info.signedness == .signed) blk: {
             const U = @Int(.unsigned, info.bits);
             const u: U = @truncate(r);
@@ -547,7 +569,7 @@ fn registerAbi(comptime name: []const u8, comptime is_import: bool, comptime inp
                             "\nauipc zero, %pcrel_hi(" ++ name ++ "_METADATA)" ++ padding ++
                             "\nauipc zero, %pcrel_hi(" ++ name ++ "_trampoline)" ++ padding ++
                             "\n.popsection\n");
-                    @export(tramp_ptr, .{ .name = name ++ "_trampoline", .section = ".text.polkavm_exports" ++ name, .linkage = .strong });
+                    @export(tramp_ptr, .{ .name = name ++ "_trampoline", .linkage = .strong });
                 }
                 @export(&metadata_enc, .{ .name = name ++ "_METADATA", .section = ".polkavm_metadata_dyn", .linkage = .strong });
             }
@@ -645,6 +667,25 @@ test "wide integer registers pack low then high" {
         try std.testing.expectEqual(@as(Reg, 0x1122334455667788), parts[1]);
         try std.testing.expectEqual(v, regsToWide(u128, parts[0], parts[1]));
     }
+}
+
+test "enum registers use tag value" {
+    const Fmt = enum(u2) { toml = 0, json = 1, _ };
+    const ImportFmt = Import("test_import_format", fn ([]const u8, Fmt) u32);
+    const data = [_]u8{ 1, 2, 3 };
+    const result = ImportFmt.trampoline(&data, Fmt.json);
+    const expected: ReturnTy = @as(ReturnTy, @intCast(@intFromPtr(&data))) + 3 + 1;
+    try std.testing.expectEqual(expected, result);
+
+    const Impl = struct {
+        fn render(encoded: []const u8, format: Fmt) u32 {
+            _ = encoded;
+            return @backingInt(format);
+        }
+    };
+    const Render = Export("test_export_format", &Impl.render);
+    const packed_result = Render.trampoline(@intCast(@intFromPtr(&data)), data.len, 1);
+    try std.testing.expectEqual(@as(ReturnTy, 1), packed_result);
 }
 
 test "export trampoline unpacks slices and packs scalar return" {

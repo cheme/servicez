@@ -36,19 +36,6 @@ pub const Gas = u64;
 // TODO if it gets big change workpackage items container.
 pub const max_workitems_per_package = 4;
 
-pub const OutputFormat = enum(u32) {
-    toml = 0,
-    json = 1,
-
-    pub fn fromInt(value: u32) ?OutputFormat {
-        return switch (value) {
-            0 => .toml,
-            1 => .json,
-            else => null,
-        };
-    }
-};
-
 pub const AuthParams = struct {
     const Self = @This();
     param: AuthParam,
@@ -229,18 +216,33 @@ const Container = struct {
 
 const max_render_depth = 16;
 
+/// Validate that `format` is an enum with `toml` and `json` variants and
+/// return whether JSON output was selected. The format enum lives in example
+/// code; the jam library only relies on these variant names.
+pub fn isJsonFormat(format: anytype) bool {
+    const Format = @TypeOf(format);
+    switch (@typeInfo(Format)) {
+        .@"enum" => {},
+        else => @compileError("output format must be an enum"),
+    }
+    if (!@hasField(Format, "toml") or !@hasField(Format, "json")) {
+        @compileError("output format enum must define 'toml' and 'json' variants");
+    }
+    return format == .json;
+}
+
 const State = struct {
     in: *std.Io.Reader,
     out: *std.Io.Writer,
-    format: OutputFormat,
+    json: bool,
     stack: [max_render_depth]Container = undefined,
     stack_len: usize = 0,
 
-    fn init(format: OutputFormat, in: *std.Io.Reader, out: *std.Io.Writer) State {
+    fn init(format: anytype, in: *std.Io.Reader, out: *std.Io.Writer) State {
         var st = State{
             .in = in,
             .out = out,
-            .format = format,
+            .json = isJsonFormat(format),
             .stack = undefined,
             .stack_len = 1,
         };
@@ -261,47 +263,41 @@ const State = struct {
     /// Indentation for a member of the currently open container, or for a
     /// closing tag after the container has been popped.
     fn indentDepth(self: *State) usize {
-        return switch (self.format) {
-            .json => self.stack_len * 2,
-            .toml => if (self.stack_len == 0) 0 else (self.stack_len - 1) * 2,
-        };
+        if (self.json) return self.stack_len * 2;
+        return if (self.stack_len == 0) 0 else (self.stack_len - 1) * 2;
     }
 
     fn beginMember(self: *State) !void {
         const c = &self.stack[self.stack_len - 1];
-        switch (self.format) {
-            .json => {
+        if (self.json) {
+            if (!c.first) try self.out.writeByte(',');
+            try self.out.writeByte('\n');
+            try self.writeIndent(self.indentDepth());
+            c.first = false;
+            return;
+        }
+        switch (c.kind) {
+            .root => {
+                if (!c.first) try self.out.writeByte('\n');
+                c.first = false;
+            },
+            .object, .array => {
                 if (!c.first) try self.out.writeByte(',');
                 try self.out.writeByte('\n');
                 try self.writeIndent(self.indentDepth());
                 c.first = false;
             },
-            .toml => switch (c.kind) {
-                .root => {
-                    if (!c.first) try self.out.writeByte('\n');
-                    c.first = false;
-                },
-                .object, .array => {
-                    if (!c.first) try self.out.writeByte(',');
-                    try self.out.writeByte('\n');
-                    try self.writeIndent(self.indentDepth());
-                    c.first = false;
-                },
-            },
         }
     }
 
     fn writeKey(self: *State, name: []const u8) !void {
-        switch (self.format) {
-            .json => {
-                try self.out.writeByte('"');
-                try self.out.writeAll(name);
-                try self.out.writeAll("\": ");
-            },
-            .toml => {
-                try self.out.writeAll(name);
-                try self.out.writeAll(" = ");
-            },
+        if (self.json) {
+            try self.out.writeByte('"');
+            try self.out.writeAll(name);
+            try self.out.writeAll("\": ");
+        } else {
+            try self.out.writeAll(name);
+            try self.out.writeAll(" = ");
         }
     }
 
@@ -323,7 +319,7 @@ const State = struct {
             const c = self.stack[self.stack_len];
             switch (c.kind) {
                 .root => {
-                    if (self.format == .json) {
+                    if (self.json) {
                         try self.out.writeByte('\n');
                         try self.writeIndent(0);
                         try self.out.writeByte('}');
@@ -462,7 +458,7 @@ fn Renderer(comptime T: type) type {
             const tag = try self.st.in.takeByte();
             switch (tag) {
                 0 => {
-                    if (self.st.format == .json) {
+                    if (self.st.json) {
                         try self.st.beginMember();
                         if (self.field_name) |name| try self.st.writeKey(name);
                         try self.st.out.writeAll("null");
@@ -484,27 +480,29 @@ fn Renderer(comptime T: type) type {
 /// Render any type supported by `scale.typeApply` from a jam-codec stream.
 pub fn renderType(
     comptime T: type,
-    format: OutputFormat,
+    format: anytype,
     in: *std.Io.Reader,
     out: *std.Io.Writer,
 ) !void {
     var st = State.init(format, in, out);
-    if (format == .json) try out.writeByte('{');
+    if (st.json) try out.writeByte('{');
     var renderer = Renderer(T){ .st = &st, .pending_closes = 1 };
     try scale.typeApply(T, &renderer);
     try out.writeByte('\n');
 }
 
 /// Decode jam-codec encoded `AuthParams` as a stream and render TOML or JSON.
-pub fn render(format: OutputFormat, in: *std.Io.Reader, out: *std.Io.Writer) !void {
+pub fn render(format: anytype, in: *std.Io.Reader, out: *std.Io.Writer) !void {
     return renderType(AuthParams, format, in, out);
 }
 
 /// Decode jam-codec encoded `SignedAuthParams` as a stream and render TOML or
 /// JSON.
-pub fn renderSigned(format: OutputFormat, in: *std.Io.Reader, out: *std.Io.Writer) !void {
+pub fn renderSigned(format: anytype, in: *std.Io.Reader, out: *std.Io.Writer) !void {
     return renderType(SignedAuthParams, format, in, out);
 }
+
+const TestFormat = enum { toml, json };
 
 test "compact int matches jam-codec encoding" {
     const cases = .{
@@ -566,7 +564,7 @@ test "render jam-codec auth params as toml and json" {
     var toml_in = std.Io.Reader.fixed(&encoded);
     var toml_buf: [8192]u8 = undefined;
     var toml_out = std.Io.Writer.fixed(&toml_buf);
-    try render(.toml, &toml_in, &toml_out);
+    try render(TestFormat.toml, &toml_in, &toml_out);
     const toml = toml_out.buffered();
     try std.testing.expect(std.mem.indexOf(u8, toml, "param = \"0x617574682d706172616d\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, toml, "version = 2") != null);
@@ -580,7 +578,7 @@ test "render jam-codec auth params as toml and json" {
     var json_in = std.Io.Reader.fixed(&encoded);
     var json_buf: [8192]u8 = undefined;
     var json_out = std.Io.Writer.fixed(&json_buf);
-    try render(.json, &json_in, &json_out);
+    try render(TestFormat.json, &json_in, &json_out);
     const json = json_out.buffered();
     try std.testing.expect(std.mem.indexOf(u8, json, "\"param\": \"0x617574682d706172616d\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"version\": 2") != null);
@@ -628,7 +626,7 @@ test "render optional prerequisite absent" {
     var toml_in = std.Io.Reader.fixed(&encoded);
     var toml_buf: [4096]u8 = undefined;
     var toml_out = std.Io.Writer.fixed(&toml_buf);
-    try render(.toml, &toml_in, &toml_out);
+    try render(TestFormat.toml, &toml_in, &toml_out);
     const toml = toml_out.buffered();
     try std.testing.expect(std.mem.indexOf(u8, toml, "prerequisite") == null);
     try std.testing.expect(std.mem.indexOf(u8, toml, "items = []") != null);
@@ -636,7 +634,7 @@ test "render optional prerequisite absent" {
     var json_in = std.Io.Reader.fixed(&encoded);
     var json_buf: [4096]u8 = undefined;
     var json_out = std.Io.Writer.fixed(&json_buf);
-    try render(.json, &json_in, &json_out);
+    try render(TestFormat.json, &json_in, &json_out);
     const json = json_out.buffered();
     try std.testing.expect(std.mem.indexOf(u8, json, "\"prerequisite\": null") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"items\": []") != null);
@@ -651,7 +649,7 @@ test "render signed auth params wrapper" {
     var toml_in = std.Io.Reader.fixed(&encoded);
     var toml_buf: [65536]u8 = undefined;
     var toml_out = std.Io.Writer.fixed(&toml_buf);
-    try renderSigned(.toml, &toml_in, &toml_out);
+    try renderSigned(TestFormat.toml, &toml_in, &toml_out);
     const toml = toml_out.buffered();
     try std.testing.expect(std.mem.indexOf(u8, toml, "data = {") != null);
     try std.testing.expect(std.mem.indexOf(u8, toml, "signature = \"0xcdcd") != null);
@@ -660,7 +658,7 @@ test "render signed auth params wrapper" {
     var json_in = std.Io.Reader.fixed(&encoded);
     var json_buf: [65536]u8 = undefined;
     var json_out = std.Io.Writer.fixed(&json_buf);
-    try renderSigned(.json, &json_in, &json_out);
+    try renderSigned(TestFormat.json, &json_in, &json_out);
     const json = json_out.buffered();
     try std.testing.expect(std.mem.indexOf(u8, json, "\"data\": {") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"signature\": \"0xcdcd") != null);

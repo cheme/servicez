@@ -8,6 +8,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const servicez = @import("servicez");
 const jam = servicez.jam;
+const OutputFormat = @import("example_format").OutputFormat;
 
 const Writer = std.Io.Writer;
 
@@ -57,8 +58,11 @@ fn consoleWriter(buffer: []u8) Writer {
 /// Renders jam-codec `AuthParams` from `encoded` as TOML or JSON.
 /// Returns 0 on success, 1 for an invalid format, 2 for a decoding error,
 /// 3 for an output error.
-fn jamRenderExt(encoded: []const u8, format_value: u32) u32 {
-    const format = jam.OutputFormat.fromInt(format_value) orelse return 1;
+fn jamRenderExt(encoded: []const u8, format: OutputFormat) u32 {
+    switch (format) {
+        .toml, .json => {},
+        _ => return 1,
+    }
 
     var in_reader = std.Io.Reader.fixed(encoded);
     var out_buf: [256]u8 = undefined;
@@ -70,8 +74,11 @@ fn jamRenderExt(encoded: []const u8, format_value: u32) u32 {
 
 /// Renders a jam-codec `SignedAuthParams` (AuthParams followed by the
 /// fixed-size SLH-DSA signature) from `encoded`.
-fn jamRenderSignedExt(encoded: []const u8, format_value: u32) u32 {
-    const format = jam.OutputFormat.fromInt(format_value) orelse return 1;
+fn jamRenderSignedExt(encoded: []const u8, format: OutputFormat) u32 {
+    switch (format) {
+        .toml, .json => {},
+        _ => return 1,
+    }
 
     var in_reader = std.Io.Reader.fixed(encoded);
     var out_buf: [256]u8 = undefined;
@@ -110,7 +117,7 @@ test "render signed auth params" {
     var in_reader = std.Io.Reader.fixed(&encoded);
     var buf: [65536]u8 = undefined;
     var writer = std.Io.Writer.fixed(&buf);
-    try jam.renderSigned(.toml, &in_reader, &writer);
+    try jam.renderSigned(OutputFormat.toml, &in_reader, &writer);
     const rendered = writer.buffered();
     try std.testing.expect(std.mem.indexOf(u8, rendered, "data = {") != null);
     try std.testing.expect(std.mem.indexOf(u8, rendered, "signature = \"0xabab") != null);
@@ -118,7 +125,7 @@ test "render signed auth params" {
     var json_reader = std.Io.Reader.fixed(&encoded);
     var json_buf: [65536]u8 = undefined;
     var json_writer = std.Io.Writer.fixed(&json_buf);
-    try jam.renderSigned(.json, &json_reader, &json_writer);
+    try jam.renderSigned(OutputFormat.json, &json_reader, &json_writer);
     const json = json_writer.buffered();
     try std.testing.expect(std.mem.indexOf(u8, json, "\"data\": {") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"signature\": \"0xabab") != null);
@@ -153,12 +160,12 @@ test "render jam-codec auth params to a buffer" {
     var in_reader = std.Io.Reader.fixed(&encoded);
     var buf: [8192]u8 = undefined;
     var out_writer = std.Io.Writer.fixed(&buf);
-    try jam.render(.toml, &in_reader, &out_writer);
+    try jam.render(OutputFormat.toml, &in_reader, &out_writer);
     try std.testing.expect(std.mem.indexOf(u8, out_writer.buffered(), "param = \"0x617574682d706172616d\"") != null);
 
     var json_reader = std.Io.Reader.fixed(&encoded);
     var json_buf: [8192]u8 = undefined;
     var json_writer = std.Io.Writer.fixed(&json_buf);
-    try jam.render(.json, &json_reader, &json_writer);
+    try jam.render(OutputFormat.json, &json_reader, &json_writer);
     try std.testing.expect(std.mem.indexOf(u8, json_writer.buffered(), "\"param\": \"0x617574682d706172616d\"") != null);
 }

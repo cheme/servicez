@@ -7,6 +7,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const servicez = @import("servicez");
 const Reg = servicez.Reg;
+const OutputFormat = @import("example_format").OutputFormat;
 
 /// Host-filled scratch memory. The host places the public key, signature,
 /// jam-codec encoded data and signed wrapper here before calling the exports.
@@ -15,13 +16,14 @@ var scratch: [scratch_len]u8 = undefined;
 
 // Exposed functions of the two Zig service blobs.
 const SlhDsaVerify = servicez.Import("slh_dsa_verify", fn (pk: *const [32]u8, sig: *const [17088]u8, msg: []const u8) u32);
-const JamRenderSignedExt = servicez.Import("jam_render_signed_ext", fn (signed: []const u8, format: u32) u32);
+const JamRenderSignedExt = servicez.Import("jam_render_signed_ext", fn (signed: []const u8, format: OutputFormat) u32);
 
-fn unpackLenAndFormat(packed_value: Reg) struct { msg_len: u32, format: u32 } {
+fn unpackLenAndFormat(packed_value: Reg) struct { msg_len: u32, format: OutputFormat } {
     const wide: u64 = @intCast(packed_value);
+    const format_tag: u32 = @truncate(wide >> 32);
     return .{
         .msg_len = @truncate(wide),
-        .format = @truncate(wide >> 32),
+        .format = @fromBackingInt(format_tag),
     };
 }
 
@@ -37,7 +39,7 @@ fn serviceVerify(pk: *const [32]u8, sig: *const [17088]u8, msg: []const u8) u32 
     return SlhDsaVerify.trampoline(pk, sig, msg);
 }
 
-fn serviceRenderSigned(signed: []const u8, format: u32) u32 {
+fn serviceRenderSigned(signed: []const u8, format: OutputFormat) u32 {
     return JamRenderSignedExt.trampoline(signed, format);
 }
 
@@ -84,9 +86,9 @@ test "unpack message length and format" {
     if (comptime @bitSizeOf(Reg) < 64) return;
     const unpacked = unpackLenAndFormat((@as(Reg, 1) << 32) | 1234);
     try std.testing.expectEqual(@as(u32, 1234), unpacked.msg_len);
-    try std.testing.expectEqual(@as(u32, 1), unpacked.format);
+    try std.testing.expectEqual(OutputFormat.json, unpacked.format);
 
     const toml = unpackLenAndFormat(42);
     try std.testing.expectEqual(@as(u32, 42), toml.msg_len);
-    try std.testing.expectEqual(@as(u32, 0), toml.format);
+    try std.testing.expectEqual(OutputFormat.toml, toml.format);
 }

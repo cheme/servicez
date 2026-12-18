@@ -3,8 +3,6 @@
 const std = @import("std");
 const servicez = @import("servicez");
 const SmallRng = std.Random.DefaultPrng;
-const ReturnTy = servicez.ReturnTy;
-const Reg = servicez.Reg;
 const zig_version_api = servicez.zig_version_api;
 const Writer = std.Io.Writer;
 
@@ -42,18 +40,10 @@ pub fn pageChecksum(page: []const u8) u64 {
 
 // TODO should corevm_yield_console_data_ext have a size limit?? should really.
 // TODO should we have const size variant, with fix len buffer.
-const WriteConsoleData = servicez.Import("corevm_yield_console_data_ext", 3, 0);
+const WriteConsoleData = servicez.Import("corevm_yield_console_data_ext", fn (u32, []const u8) void);
 
-fn mainImpl(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    var ret: ReturnTy = 0;
-    _ = .{ a0, a1, a2, a3, a4, a5 };
+fn mainImpl() u32 {
+    var ret: u32 = 0;
     var buffer: [if (servicez.is_freestanding) 64 else 0]u8 = undefined;
     var writer = consoleDataWriter(&buffer);
     var rng = SmallRng.init(0);
@@ -102,12 +92,10 @@ fn mainImpl(
     const stream: servicez.ConsoleStream = .stdout;
 
     const bytes: []const u8 = "\nhelloworld"[0..];
-    const bytes_ptr: *const u8 = @ptrCast(bytes);
-    _ = WriteConsoleData.trampoline(@intCast(@backingInt(stream)), @intCast(@intFromPtr(bytes_ptr)), @intCast(bytes.len), 0, 0, 0);
+    WriteConsoleData.trampoline(@intCast(@backingInt(stream)), bytes);
 
     const bytes2: []const u8 = "helld"[0..];
-    const bytes2_ptr: *const u8 = @ptrCast(bytes2);
-    _ = WriteConsoleData.trampoline(@intCast(@backingInt(stream)), @intCast(@intFromPtr(bytes2_ptr)), @intCast(bytes2.len), 0, 0, 0);
+    WriteConsoleData.trampoline(@intCast(@backingInt(stream)), bytes2);
 
     _ = writer.write(bytes) catch unreachable;
     writer.flush() catch unreachable;
@@ -131,7 +119,7 @@ fn mainImpl(
     return ret;
 }
 
-const MainExt = servicez.Export("main", 0, 1, &mainImpl);
+const MainExt = servicez.Export("main", &mainImpl);
 
 comptime {
     if (!@import("builtin").is_test) {
@@ -140,9 +128,7 @@ comptime {
 }
 
 pub fn writeConsoleData(stream: servicez.ConsoleStream, bytes: []const u8) void {
-    const bytes_ptr: *const u8 = @ptrCast(bytes);
-    _ = WriteConsoleData.trampoline(@intCast(@backingInt(stream)), @intCast(@intFromPtr(bytes_ptr)), @intCast(bytes.len), 3, 4, 5);
-    return;
+    WriteConsoleData.trampoline(@intCast(@backingInt(stream)), bytes);
 }
 
 fn consoleDrain(w: *Writer, data: []const []const u8, splat: usize) Writer.Error!usize {

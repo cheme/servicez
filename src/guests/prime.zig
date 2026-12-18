@@ -14,7 +14,6 @@ const AuthParams = mod_jam.AuthParams;
 const BoundedArray = utils.BoundedArray;
 const typeApply = mod_scale.typeApply;
 const ReturnTy = servicez.ReturnTy;
-const Reg = servicez.Reg;
 const CoreIndex = mod_jam.CoreIndex;
 const ServiceId = mod_jam.ServiceId;
 const WorkPayload = mod_jam.WorkPayload;
@@ -107,32 +106,18 @@ pub fn primesInRange(start_i: u64, end: u64) CorePrimes {
     return result;
 }
 
-fn refineExt(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a0, a1, a2, a3, a4, a5 };
+fn refineExt(encoded: []const u8) ReturnTy {
+    _ = encoded;
     return 0;
 }
 
-fn accumulateExt(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a0, a1, a2, a3, a4, a5 };
+fn accumulateExt(encoded: []const u8) ReturnTy {
+    _ = encoded;
     return 0;
 }
 
-const RefineExt = servicez.Export("refine_ext", 2, 2, &refineExt);
-const AccumulateExt = servicez.Export("accumulate_ext", 2, 2, &accumulateExt);
+const RefineExt = servicez.Export("refine_ext", &refineExt);
+const AccumulateExt = servicez.Export("accumulate_ext", &accumulateExt);
 
 fn refine(
     _core_index: CoreIndex,

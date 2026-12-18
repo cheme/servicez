@@ -9,27 +9,17 @@ const builtin = @import("builtin");
 const servicez = @import("servicez");
 const jam = servicez.jam;
 
-const Reg = servicez.Reg;
-const ReturnTy = servicez.ReturnTy;
 const Writer = std.Io.Writer;
 
 /// Host-provided scratch memory the host fills with jam-codec bytes.
 const scratch_len: usize = 64 * 1024;
 var scratch: [scratch_len]u8 = undefined;
 
-const WriteConsoleData = servicez.Import("corevm_yield_console_data_ext", 3, 0);
+const WriteConsoleData = servicez.Import("corevm_yield_console_data_ext", fn (u32, []const u8) void);
 
 fn writeConsoleData(stream: servicez.ConsoleStream, bytes: []const u8) void {
     if (bytes.len == 0) return;
-    const bytes_ptr: *const u8 = @ptrCast(bytes);
-    _ = WriteConsoleData.trampoline(
-        @intCast(@backingInt(stream)),
-        @intCast(@intFromPtr(bytes_ptr)),
-        @intCast(bytes.len),
-        0,
-        0,
-        0,
-    );
+    WriteConsoleData.trampoline(@intCast(@backingInt(stream)), bytes);
 }
 
 fn consoleDrain(w: *Writer, data: []const []const u8, splat: usize) Writer.Error!usize {
@@ -64,23 +54,11 @@ fn consoleWriter(buffer: []u8) Writer {
     };
 }
 
-fn jamRenderExt(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a3, a4, a5 };
-    if (a2 > std.math.maxInt(u32)) return 1;
-    const format = jam.OutputFormat.fromInt(@intCast(a2)) orelse return 1;
-
-    const len: usize = @intCast(a1);
-    const encoded: []const u8 = if (len == 0) &.{} else blk: {
-        const ptr: [*]const u8 = @ptrFromInt(@as(usize, @intCast(a0)));
-        break :blk ptr[0..len];
-    };
+/// Renders jam-codec `AuthParams` from `encoded` as TOML or JSON.
+/// Returns 0 on success, 1 for an invalid format, 2 for a decoding error,
+/// 3 for an output error.
+fn jamRenderExt(encoded: []const u8, format_value: u32) u32 {
+    const format = jam.OutputFormat.fromInt(format_value) orelse return 1;
 
     var in_reader = std.Io.Reader.fixed(encoded);
     var out_buf: [256]u8 = undefined;
@@ -90,23 +68,10 @@ fn jamRenderExt(
     return 0;
 }
 
-fn jamRenderSignedExt(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a3, a4, a5 };
-    if (a2 > std.math.maxInt(u32)) return 1;
-    const format = jam.OutputFormat.fromInt(@intCast(a2)) orelse return 1;
-
-    const len: usize = @intCast(a1);
-    const encoded: []const u8 = if (len == 0) &.{} else blk: {
-        const ptr: [*]const u8 = @ptrFromInt(@as(usize, @intCast(a0)));
-        break :blk ptr[0..len];
-    };
+/// Renders a jam-codec `SignedAuthParams` (AuthParams followed by the
+/// fixed-size SLH-DSA signature) from `encoded`.
+fn jamRenderSignedExt(encoded: []const u8, format_value: u32) u32 {
+    const format = jam.OutputFormat.fromInt(format_value) orelse return 1;
 
     var in_reader = std.Io.Reader.fixed(encoded);
     var out_buf: [256]u8 = undefined;
@@ -116,34 +81,18 @@ fn jamRenderSignedExt(
     return 0;
 }
 
-fn scratchPtr(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a0, a1, a2, a3, a4, a5 };
+fn scratchPtr() u32 {
     return @truncate(@intFromPtr(&scratch));
 }
 
-fn scratchLen(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a0, a1, a2, a3, a4, a5 };
+fn scratchLen() u32 {
     return @intCast(scratch_len);
 }
 
-const JamRenderExt = servicez.Export("jam_render_ext", 3, 1, &jamRenderExt);
-const JamRenderSignedExt = servicez.Export("jam_render_signed_ext", 3, 1, &jamRenderSignedExt);
-const ScratchPtr = servicez.Export("jam_render_scratch_ptr", 0, 1, &scratchPtr);
-const ScratchLen = servicez.Export("jam_render_scratch_len", 0, 1, &scratchLen);
+const JamRenderExt = servicez.Export("jam_render_ext", &jamRenderExt);
+const JamRenderSignedExt = servicez.Export("jam_render_signed_ext", &jamRenderSignedExt);
+const ScratchPtr = servicez.Export("jam_render_scratch_ptr", &scratchPtr);
+const ScratchLen = servicez.Export("jam_render_scratch_len", &scratchLen);
 
 comptime {
     if (!builtin.is_test) {

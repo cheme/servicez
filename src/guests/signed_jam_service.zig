@@ -1,13 +1,11 @@
 //! Service forwarding to the SLH-DSA verifier and jam-render blobs.
 //!
-//! The service never decodes the jam-codec payload; it only forwards pointers
-//! and lengths to the imported Zig service exports.
+//! The service never decodes the jam-codec payload; it only forwards slices
+//! to the imported Zig service exports.
 
 const std = @import("std");
 const builtin = @import("builtin");
 const servicez = @import("servicez");
-
-const ReturnTy = servicez.ReturnTy;
 const Reg = servicez.Reg;
 
 /// Host-filled scratch memory. The host places the public key, signature,
@@ -16,90 +14,57 @@ const scratch_len: usize = 64 * 1024;
 var scratch: [scratch_len]u8 = undefined;
 
 // Exposed functions of the two Zig service blobs.
-const SlhDsaVerify = servicez.Import("slh_dsa_verify", 4, 1);
-const JamRenderSignedExt = servicez.Import("jam_render_signed_ext", 3, 1);
+const SlhDsaVerify = servicez.Import("slh_dsa_verify", fn (pk: *const [32]u8, sig: *const [17088]u8, msg: []const u8) u32);
+const JamRenderSignedExt = servicez.Import("jam_render_signed_ext", fn (signed: []const u8, format: u32) u32);
 
-fn unpackLenAndFormat(packed_value: u64) struct { msg_len: u32, format: u32 } {
+fn unpackLenAndFormat(packed_value: Reg) struct { msg_len: u32, format: u32 } {
+    const wide: u64 = @intCast(packed_value);
     return .{
-        .msg_len = @truncate(packed_value),
-        .format = @truncate(packed_value >> 32),
+        .msg_len = @truncate(wide),
+        .format = @truncate(wide >> 32),
     };
 }
 
-fn scratchPtr(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a0, a1, a2, a3, a4, a5 };
+fn scratchPtr() u32 {
     return @truncate(@intFromPtr(&scratch));
 }
 
-fn scratchLen(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a0, a1, a2, a3, a4, a5 };
+fn scratchLen() u32 {
     return @intCast(scratch_len);
 }
 
-fn serviceVerify(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a4, a5 };
-    const verified: u32 = @truncate(SlhDsaVerify.trampoline(a0, a1, a2, a3, 0, 0));
-    return verified;
+fn serviceVerify(pk: *const [32]u8, sig: *const [17088]u8, msg: []const u8) u32 {
+    return SlhDsaVerify.trampoline(pk, sig, msg);
 }
 
-fn serviceRenderSigned(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a3, a4, a5 };
-    const status: u32 = @truncate(JamRenderSignedExt.trampoline(a0, a1, a2, 0, 0, 0));
-    return status;
+fn serviceRenderSigned(signed: []const u8, format: u32) u32 {
+    return JamRenderSignedExt.trampoline(signed, format);
 }
 
-/// a0..a2 = pk/sig/msg pointers, a3 = msg_len in low 32 bits and format in
-/// high 32 bits, a4 = signed pointer, a5 = signed length.
+/// `msg_len_and_format` packs msg_len in low 32 bits and format in high 32
+/// bits. The message pointer is passed separately so the combined export fits
+/// in the six PVM input registers (pk, sig, msg_ptr, packed, signed.ptr,
+/// signed.len).
 fn serviceVerifyAndRender(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    const unpacked = unpackLenAndFormat(@intCast(a3));
-    const verified: u32 = @truncate(SlhDsaVerify.trampoline(a0, a1, a2, @intCast(unpacked.msg_len), 0, 0));
+    pk: *const [32]u8,
+    sig: *const [17088]u8,
+    msg_ptr: [*]const u8,
+    msg_len_and_format: Reg,
+    signed: []const u8,
+) u32 {
+    const unpacked = unpackLenAndFormat(msg_len_and_format);
+    const verified = SlhDsaVerify.trampoline(pk, sig, msg_ptr[0..unpacked.msg_len]);
     if (verified != 1) {
         return 0x100 | (verified & 0xff);
     }
-    const status: u32 = @truncate(JamRenderSignedExt.trampoline(a4, a5, @intCast(unpacked.format), 0, 0, 0));
-    return status;
+    return JamRenderSignedExt.trampoline(signed, unpacked.format);
 }
 
-const ScratchPtr = servicez.Export("service_scratch_ptr", 0, 1, &scratchPtr);
-const ScratchLen = servicez.Export("service_scratch_len", 0, 1, &scratchLen);
-const ServiceVerify = servicez.Export("service_verify", 4, 1, &serviceVerify);
-const ServiceRenderSigned = servicez.Export("service_render_signed", 3, 1, &serviceRenderSigned);
-const ServiceVerifyAndRender = servicez.Export("service_verify_and_render", 6, 1, &serviceVerifyAndRender);
+const ScratchPtr = servicez.Export("service_scratch_ptr", &scratchPtr);
+const ScratchLen = servicez.Export("service_scratch_len", &scratchLen);
+const ServiceVerify = servicez.Export("service_verify", &serviceVerify);
+const ServiceRenderSigned = servicez.Export("service_render_signed", &serviceRenderSigned);
+const ServiceVerifyAndRender = servicez.Export("service_verify_and_render", &serviceVerifyAndRender);
 
 comptime {
     if (!builtin.is_test) {
@@ -116,7 +81,8 @@ comptime {
 }
 
 test "unpack message length and format" {
-    const unpacked = unpackLenAndFormat((@as(u64, 1) << 32) | 1234);
+    if (comptime @bitSizeOf(Reg) < 64) return;
+    const unpacked = unpackLenAndFormat((@as(Reg, 1) << 32) | 1234);
     try std.testing.expectEqual(@as(u32, 1234), unpacked.msg_len);
     try std.testing.expectEqual(@as(u32, 1), unpacked.format);
 

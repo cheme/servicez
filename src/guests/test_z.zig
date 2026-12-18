@@ -18,9 +18,8 @@ const zig_version_api = servicez.zig_version_api;
 const riscv64 = builtin.target.cpu.arch == .riscv64; // * 2 on riscv64
 const riscv32 = builtin.target.cpu.arch == .riscv32; // * 2 on riscv64
 
-fn refineExt(ptr: u32, size: u32) callconv(.c) u64 {
-    _ = ptr;
-    _ = size;
+fn refineExt(encoded: []const u8) ReturnTy {
+    _ = encoded;
     return 0;
 }
 
@@ -88,70 +87,29 @@ var param_heap: ParamAlloc = ParamAlloc{
     .top = 0,
 };
 
-fn refineExtTrampoline(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a0, a1, a2, a3, a4, a5 };
-    return 0;
-}
-
-fn paramAllocExtTrampoline(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a1, a2, a3, a4, a5 };
-    const ptr = param_heap.alloc(@intCast(a0)) orelse return 0;
-    return @intCast(@intFromPtr(ptr));
-}
-
 // 1 compact is 0 as type and 1 << 2 (type on 2 bit
 const ok_auth: [3]u8 = .{ 1, 1 << 2, 1 };
 const ko_auth: [3]u8 = .{ 1, 1 << 2, 0 };
 const err_auth: [1]u8 = .{0};
 
-fn packPtrLen(ptr: usize, len: usize) ReturnTy {
-    const shift = @bitSizeOf(Reg);
-    return @as(ReturnTy, ptr) | (@as(ReturnTy, len) << shift);
+fn paramAllocExt(size: u32) u32 {
+    const ptr = param_heap.alloc(@intCast(size)) orelse return 0;
+    return @intCast(@intFromPtr(ptr));
 }
 
-fn isAuthorizedExtTrampoline(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a2, a3, a4, a5 };
-    const encoded_ptr: [*]u8 = @ptrFromInt(a0);
-    const encoded: []u8 = encoded_ptr[0..a1];
-
-    //var fbs = std.io.fixedBufferStream(encoded);
-    //const in = fbs.reader();
+fn isAuthorizedExt(encoded: []const u8) []const u8 {
     var in_r: std.Io.Reader = .fixed(encoded);
     const alloc = param_heap.allocator();
     var result: AuthParams = undefined;
     var builder = mod_scale.Builder(AuthParams){ .in = &in_r, .instance = &result, .oalloc = alloc };
-    typeApply(AuthParams, &builder) catch {
-        return packPtrLen(@intFromPtr(&err_auth), @sizeOf(@TypeOf(err_auth)));
-    };
+    typeApply(AuthParams, &builder) catch return &err_auth;
     defer result.deinit(alloc);
-    // Pointer in a0, length in a1, matching the PolkaVM (u64, u64) ABI.
-    return packPtrLen(@intFromPtr(&ok_auth), @sizeOf(@TypeOf(ok_auth)));
+    return &ok_auth;
 }
 
-const RefineExt = servicez.Export("refine_ext", 2, 2, &refineExtTrampoline);
-const ParamAllocExt = servicez.Export("param_alloc_ext", 1, 1, &paramAllocExtTrampoline);
-const IsAuthorizedExt = servicez.Export("is_authorized_ext", 2, 2, &isAuthorizedExtTrampoline);
+const RefineExt = servicez.Export("refine_ext", &refineExt);
+const ParamAllocExt = servicez.Export("param_alloc_ext", &paramAllocExt);
+const IsAuthorizedExt = servicez.Export("is_authorized_ext", &isAuthorizedExt);
 
 comptime {
     if (!builtin.is_test) {
@@ -180,7 +138,7 @@ pub fn main() !void {}
 
 test "simple test" {
     const d = "hello world";
-    try std.testing.expect((IsAuthorizedExt.trampoline(@intFromPtr(d), d.len, 0, 0, 0, 0) != 0));
+    try std.testing.expect((IsAuthorizedExt.trampoline(@intCast(@intFromPtr(d)), @intCast(d.len)) != 0));
 }
 
 test "simple decode" {

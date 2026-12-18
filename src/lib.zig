@@ -160,29 +160,366 @@ test "compact_integers_encoded_as_expected" {
 // Metaprogramming import/export API
 // ---------------------------------------------------------------------------
 
-/// Signature of every PVM trampoline: six input registers, packed two-register
-/// return value.
-pub const TrampolineFn = fn (Reg, Reg, Reg, Reg, Reg, Reg) callconv(.c) ReturnTy;
+const TypeKind = enum { void, scalar, wide, slice };
 
-/// Call a PVM import by symbol name through an inline `ecalli`.
-pub fn callImport(comptime name: []const u8, a0: Reg, a1: Reg, a2: Reg, a3: Reg, a4: Reg, a5: Reg) ReturnTy {
-    if (comptime riscv32 or riscv64) {
-        return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.8byte " ++ name ++ "_METADATA\n\n"
-            : [ret] "={A0}" (-> ReturnTy),
-            : [a0] "{A0}" (a0),
-              [a1] "{A1}" (a1),
-              [a2] "{A2}" (a2),
-              [a3] "{A3}" (a3),
-              [a4] "{A4}" (a4),
-              [a5] "{A5}" (a5),
-            : .{ .t0 = true, .t1 = true, .t2 = true, .a1 = true, .a2 = true, .a3 = true, .a4 = true, .a5 = true });
-    }
-    return @intCast(@as(u128, a0) + a1 + a2 + a3 + a4 + a5);
+fn typeKind(comptime T: type) TypeKind {
+    if (T == void) return .void;
+    return switch (@typeInfo(T)) {
+        .bool => .scalar,
+        .int => |info| if (info.bits <= @bitSizeOf(Reg))
+            .scalar
+        else if (info.bits == @bitSizeOf(Reg) * 2)
+            .wide
+        else
+            @compileError("unsupported PVM register width: " ++ @typeName(T)),
+        .pointer => |info| if (info.size == .slice) .slice else .scalar,
+        else => @compileError("unsupported PVM register type: " ++ @typeName(T)),
+    };
 }
 
-/// Build the ABI struct type describing an import or export: the metadata
-/// symbol, the trampoline function pointer and its encoded metadata blob.
-fn makeAbi(comptime name: []const u8, comptime input_regs: u8, comptime output_regs: u8, comptime trampoline: *const TrampolineFn) type {
+/// Number of PVM registers a value of type `T` occupies, matching the
+/// polkavm-derive Rust ABI mapping:
+/// - `void` (`()`) -> 0 registers
+/// - bool, integers fitting one register, pointers -> 1 register
+/// - integers spanning two registers (u128/i128 on 64-bit, u64/i64 on 32-bit)
+///   -> 2 registers
+/// - slices (`[]const u8`, `[]u8`, ...) -> 2 registers (pointer, length)
+pub fn registerCount(comptime T: type) u8 {
+    return switch (typeKind(T)) {
+        .void => 0,
+        .scalar => 1,
+        .wide, .slice => 2,
+    };
+}
+
+fn scalarToReg(comptime T: type, value: T) Reg {
+    return switch (@typeInfo(T)) {
+        .bool => @intFromBool(value),
+        .int => |info| if (info.signedness == .signed) blk: {
+            // Sign-extend signed arguments to a full register, matching the
+            // Rust `IntoHost` mapping (`value as i64 as u64`).
+            const SignedReg = @Int(.signed, @bitSizeOf(Reg));
+            const wide: SignedReg = @intCast(value);
+            break :blk @bitCast(wide);
+        } else @intCast(value),
+        .pointer => |info| if (info.size == .slice)
+            @compileError("slices are handled as pointer+length pairs")
+        else
+            @intFromPtr(value),
+        else => @compileError("unsupported PVM argument type: " ++ @typeName(T)),
+    };
+}
+
+fn regToScalar(comptime T: type, r: Reg) T {
+    return switch (@typeInfo(T)) {
+        .bool => r != 0,
+        .int => |info| if (info.signedness == .signed) blk: {
+            const U = @Int(.unsigned, info.bits);
+            const u: U = @truncate(r);
+            break :blk @bitCast(u);
+        } else @truncate(r),
+        .pointer => |info| if (info.size == .slice)
+            @compileError("slices are handled as pointer+length pairs")
+        else
+            @ptrFromInt(@as(usize, @intCast(r))),
+        else => @compileError("unsupported PVM return type: " ++ @typeName(T)),
+    };
+}
+
+fn wideToRegs(comptime T: type, value: T) [2]Reg {
+    const U = @Int(.unsigned, @bitSizeOf(T));
+    const u: U = @bitCast(value);
+    const shift: std.math.Log2Int(U) = @intCast(@bitSizeOf(Reg));
+    return .{ @truncate(u), @truncate(u >> shift) };
+}
+
+fn regsToWide(comptime T: type, lo: Reg, hi: Reg) T {
+    const U = @Int(.unsigned, @bitSizeOf(T));
+    const shift: std.math.Log2Int(U) = @intCast(@bitSizeOf(Reg));
+    const u: U = @as(U, lo) | (@as(U, hi) << shift);
+    return @bitCast(u);
+}
+
+fn sliceToRegs(s: anytype) [2]Reg {
+    return .{ @intCast(@intFromPtr(s.ptr)), @intCast(s.len) };
+}
+
+fn regsToSlice(comptime T: type, ptr_reg: Reg, len_reg: Reg) T {
+    const info = @typeInfo(T).pointer;
+    const E = info.child;
+    const len: usize = @intCast(len_reg);
+    if (len == 0) {
+        return if (comptime info.attrs.@"const") &.{} else @constCast(&[_]E{});
+    }
+    const ptr: [*]const E = @ptrFromInt(@as(usize, @intCast(ptr_reg)));
+    const s = ptr[0..len];
+    return if (comptime info.attrs.@"const") s else @constCast(s);
+}
+
+fn packReturn(comptime Ret: type, value: Ret) ReturnTy {
+    if (comptime Ret == void) return 0;
+    return switch (comptime typeKind(Ret)) {
+        .void => unreachable,
+        .scalar => @as(ReturnTy, scalarToReg(Ret, value)),
+        .wide => blk: {
+            const parts = wideToRegs(Ret, value);
+            break :blk @as(ReturnTy, parts[0]) | (@as(ReturnTy, parts[1]) << @bitSizeOf(Reg));
+        },
+        .slice => blk: {
+            const parts = sliceToRegs(value);
+            break :blk @as(ReturnTy, parts[0]) | (@as(ReturnTy, parts[1]) << @bitSizeOf(Reg));
+        },
+    };
+}
+
+fn unpackReturn(comptime Ret: type, raw: ReturnTy) Ret {
+    if (comptime Ret == void) return {};
+    return switch (comptime typeKind(Ret)) {
+        .void => unreachable,
+        .scalar => regToScalar(Ret, @truncate(raw)),
+        .wide => regsToWide(Ret, @truncate(raw), @truncate(raw >> @bitSizeOf(Reg))),
+        .slice => regsToSlice(Ret, @truncate(raw), @truncate(raw >> @bitSizeOf(Reg))),
+    };
+}
+
+fn paramTypes(comptime F: type) [@typeInfo(F).@"fn".param_types.len]type {
+    var result: [@typeInfo(F).@"fn".param_types.len]type = undefined;
+    inline for (@typeInfo(F).@"fn".param_types, 0..) |opt, i| {
+        result[i] = opt orelse @compileError("generic parameters are not supported");
+    }
+    return result;
+}
+
+fn signatureRegs(comptime F: type) struct { in: u8, out: u8 } {
+    const info = @typeInfo(F).@"fn";
+    var in_regs: u8 = 0;
+    for (info.param_types) |opt| in_regs += registerCount(opt.?);
+    return .{ .in = in_regs, .out = registerCount(info.return_type.?) };
+}
+
+/// Canonicalize a logic function type into an `@Fn` type with the default Zig
+/// calling convention. Logic functions never use `callconv(.c)`; only the
+/// generated trampolines do.
+fn LogicFn(comptime Sig: type) type {
+    const info = switch (@typeInfo(Sig)) {
+        .@"fn" => |f| f,
+        else => @compileError("expected a function type, got " ++ @typeName(Sig)),
+    };
+    if (info.is_generic) @compileError("generic functions are not supported");
+    var params: [info.param_types.len]type = undefined;
+    var attrs: [info.param_attrs.len]std.lang.Type.Fn.ParamAttributes = undefined;
+    inline for (0..info.param_types.len) |i| {
+        params[i] = info.param_types[i] orelse @compileError("generic parameters are not supported");
+        attrs[i] = info.param_attrs[i];
+    }
+    const ret = info.return_type orelse @compileError("generic return types are not supported");
+    return @Fn(&params, &attrs, ret, .{ .@"callconv" = .auto });
+}
+
+/// Raw PVM trampoline signature with exactly `in_regs` register parameters.
+fn rawTrampolineType(comptime in_regs: u8) type {
+    const params: [in_regs]type = @splat(Reg);
+    const attrs: [in_regs]std.lang.Type.Fn.ParamAttributes = @splat(.{});
+    return @Fn(&params, &attrs, ReturnTy, .{ .@"callconv" = std.lang.CallingConvention.c });
+}
+
+fn packArgs(comptime params: []const type, args: anytype) [6]Reg {
+    var regs: [6]Reg = @splat(0);
+    comptime var index: usize = 0;
+    inline for (params, 0..) |T, i| {
+        switch (comptime typeKind(T)) {
+            .void => {},
+            .scalar => {
+                regs[index] = scalarToReg(T, args[i]);
+                index += 1;
+            },
+            .wide => {
+                const parts = wideToRegs(T, args[i]);
+                regs[index] = parts[0];
+                regs[index + 1] = parts[1];
+                index += 2;
+            },
+            .slice => {
+                const parts = sliceToRegs(args[i]);
+                regs[index] = parts[0];
+                regs[index + 1] = parts[1];
+                index += 2;
+            },
+        }
+    }
+    return regs;
+}
+
+fn unpackArgs(comptime F: type, regs: [6]Reg) std.meta.ArgsTuple(F) {
+    const params = paramTypes(F);
+    var args: std.meta.ArgsTuple(F) = undefined;
+    comptime var index: usize = 0;
+    inline for (params, 0..) |T, i| {
+        switch (comptime typeKind(T)) {
+            .void => args[i] = {},
+            .scalar => {
+                args[i] = regToScalar(T, regs[index]);
+                index += 1;
+            },
+            .wide => {
+                args[i] = regsToWide(T, regs[index], regs[index + 1]);
+                index += 2;
+            },
+            .slice => {
+                args[i] = regsToSlice(T, regs[index], regs[index + 1]);
+                index += 2;
+            },
+        }
+    }
+    return args;
+}
+
+fn callRawImport(comptime name: []const u8, comptime in_regs: u8, regs: [6]Reg) ReturnTy {
+    if (comptime riscv32 or riscv64) {
+        const Raw = rawTrampolineType(in_regs);
+        const tramp: *const Raw = @extern(*const Raw, .{ .name = name ++ "_trampoline" });
+        return switch (in_regs) {
+            0 => tramp(),
+            1 => tramp(regs[0]),
+            2 => tramp(regs[0], regs[1]),
+            3 => tramp(regs[0], regs[1], regs[2]),
+            4 => tramp(regs[0], regs[1], regs[2], regs[3]),
+            5 => tramp(regs[0], regs[1], regs[2], regs[3], regs[4]),
+            6 => tramp(regs[0], regs[1], regs[2], regs[3], regs[4], regs[5]),
+            else => unreachable,
+        };
+    }
+    // Native tests have no PVM host: return a deterministic sum so tests can
+    // still exercise the typed trampoline's argument packing.
+    return @as(ReturnTy, regs[0]) + @as(ReturnTy, regs[1]) + @as(ReturnTy, regs[2]) +
+        @as(ReturnTy, regs[3]) + @as(ReturnTy, regs[4]) + @as(ReturnTy, regs[5]);
+}
+
+/// Generate a typed import trampoline with the exact `@Fn` signature `F`.
+fn ImportImpl(comptime name: []const u8, comptime F: type) type {
+    const params = paramTypes(F);
+    const Ret = @typeInfo(F).@"fn".return_type.?;
+    const in_regs = signatureRegs(F).in;
+    return switch (params.len) {
+        0 => struct {
+            fn call() Ret {
+                const regs = packArgs(&params, .{});
+                return unpackReturn(Ret, callRawImport(name, in_regs, regs));
+            }
+        },
+        1 => struct {
+            fn call(p0: params[0]) Ret {
+                const regs = packArgs(&params, .{p0});
+                return unpackReturn(Ret, callRawImport(name, in_regs, regs));
+            }
+        },
+        2 => struct {
+            fn call(p0: params[0], p1: params[1]) Ret {
+                const regs = packArgs(&params, .{ p0, p1 });
+                return unpackReturn(Ret, callRawImport(name, in_regs, regs));
+            }
+        },
+        3 => struct {
+            fn call(p0: params[0], p1: params[1], p2: params[2]) Ret {
+                const regs = packArgs(&params, .{ p0, p1, p2 });
+                return unpackReturn(Ret, callRawImport(name, in_regs, regs));
+            }
+        },
+        4 => struct {
+            fn call(p0: params[0], p1: params[1], p2: params[2], p3: params[3]) Ret {
+                const regs = packArgs(&params, .{ p0, p1, p2, p3 });
+                return unpackReturn(Ret, callRawImport(name, in_regs, regs));
+            }
+        },
+        5 => struct {
+            fn call(p0: params[0], p1: params[1], p2: params[2], p3: params[3], p4: params[4]) Ret {
+                const regs = packArgs(&params, .{ p0, p1, p2, p3, p4 });
+                return unpackReturn(Ret, callRawImport(name, in_regs, regs));
+            }
+        },
+        6 => struct {
+            fn call(p0: params[0], p1: params[1], p2: params[2], p3: params[3], p4: params[4], p5: params[5]) Ret {
+                const regs = packArgs(&params, .{ p0, p1, p2, p3, p4, p5 });
+                return unpackReturn(Ret, callRawImport(name, in_regs, regs));
+            }
+        },
+        else => @compileError("too many PVM function parameters: " ++ name),
+    };
+}
+
+fn invokeExport(comptime F: type, comptime impl: *const F, regs: [6]Reg) ReturnTy {
+    const args = unpackArgs(F, regs);
+    const result = @call(.auto, impl, args);
+    return packReturn(@typeInfo(F).@"fn".return_type.?, result);
+}
+
+/// Generate raw C-callconv export trampolines for `F` with exact register
+/// arity. Each trampoline unpacks registers into typed arguments (slices from
+/// pointer+length pairs), calls the plain logic function, and packs the result.
+fn ExportImpl(comptime F: type, comptime impl: *const F) type {
+    return struct {
+        fn call0() callconv(.c) ReturnTy {
+            const regs: [6]Reg = .{ 0, 0, 0, 0, 0, 0 };
+            return invokeExport(F, impl, regs);
+        }
+        fn call1(a0: Reg) callconv(.c) ReturnTy {
+            const regs: [6]Reg = .{ a0, 0, 0, 0, 0, 0 };
+            return invokeExport(F, impl, regs);
+        }
+        fn call2(a0: Reg, a1: Reg) callconv(.c) ReturnTy {
+            const regs: [6]Reg = .{ a0, a1, 0, 0, 0, 0 };
+            return invokeExport(F, impl, regs);
+        }
+        fn call3(a0: Reg, a1: Reg, a2: Reg) callconv(.c) ReturnTy {
+            const regs: [6]Reg = .{ a0, a1, a2, 0, 0, 0 };
+            return invokeExport(F, impl, regs);
+        }
+        fn call4(a0: Reg, a1: Reg, a2: Reg, a3: Reg) callconv(.c) ReturnTy {
+            const regs: [6]Reg = .{ a0, a1, a2, a3, 0, 0 };
+            return invokeExport(F, impl, regs);
+        }
+        fn call5(a0: Reg, a1: Reg, a2: Reg, a3: Reg, a4: Reg) callconv(.c) ReturnTy {
+            const regs: [6]Reg = .{ a0, a1, a2, a3, a4, 0 };
+            return invokeExport(F, impl, regs);
+        }
+        fn call6(a0: Reg, a1: Reg, a2: Reg, a3: Reg, a4: Reg, a5: Reg) callconv(.c) ReturnTy {
+            const regs: [6]Reg = .{ a0, a1, a2, a3, a4, a5 };
+            return invokeExport(F, impl, regs);
+        }
+    };
+}
+
+fn exportTrampoline(comptime in_regs: u8, comptime E: type) *const rawTrampolineType(in_regs) {
+    return switch (in_regs) {
+        0 => &E.call0,
+        1 => &E.call1,
+        2 => &E.call2,
+        3 => &E.call3,
+        4 => &E.call4,
+        5 => &E.call5,
+        6 => &E.call6,
+        else => @compileError("too many input registers"),
+    };
+}
+
+/// Assembly trampoline for an import: executes the PVM `ecalli` external call
+/// using the metadata symbol and returns to the caller with the result in the
+/// output registers.
+fn importTrampolineAsm(comptime name: []const u8) []const u8 {
+    return ".pushsection .text\n" ++
+        ".globl " ++ name ++ "_trampoline\n" ++
+        ".type " ++ name ++ "_trampoline, @function\n" ++
+        name ++ "_trampoline:\n" ++
+        ".insn r 0xb, 0, 0, zero, zero, zero\n" ++
+        ".8byte " ++ name ++ "_METADATA\n" ++
+        "ret\n" ++
+        ".size " ++ name ++ "_trampoline, .-" ++ name ++ "_trampoline\n" ++
+        ".popsection\n";
+}
+
+/// Emit the note section entry and exported metadata/trampoline symbols for a
+/// generated import or export (skipped in native tests).
+fn registerAbi(comptime name: []const u8, comptime is_import: bool, comptime input_regs: u8, comptime output_regs: u8, comptime tramp_ptr: anytype) type {
     const meta = externMetadataEnc(.{
         .version = 1,
         .flags = 0,
@@ -191,61 +528,90 @@ fn makeAbi(comptime name: []const u8, comptime input_regs: u8, comptime output_r
         .output_regs = output_regs,
         .index = null,
     });
-    const meta_val: @TypeOf(meta) = meta;
-    const name_val: []const u8 = name;
-    const tramp_val: *const TrampolineFn = trampoline;
-    const field_names = [_][:0]const u8{ "metadata_symbol", "trampoline", "metadata_enc" };
-    const field_types = [_]type{ []const u8, *const TrampolineFn, @TypeOf(meta) };
-    const attrs = [_]std.lang.Type.Struct.FieldAttributes{
-        .{ .@"comptime" = true, .default_value_ptr = @ptrCast(&name_val) },
-        .{ .@"comptime" = true, .default_value_ptr = @ptrCast(&tramp_val) },
-        .{ .@"comptime" = true, .default_value_ptr = @ptrCast(&meta_val) },
-    };
-    return @Struct(.auto, null, &field_names, &field_types, &attrs);
-}
-
-/// Generate an import type from only its name and register counts. The
-/// trampoline body calls `callImport`.
-pub fn Import(comptime name: []const u8, comptime in_regs: u8, comptime out_regs: u8) type {
-    const Impl = struct {
-        fn call(a0: Reg, a1: Reg, a2: Reg, a3: Reg, a4: Reg, a5: Reg) callconv(.c) ReturnTy {
-            return callImport(name, a0, a1, a2, a3, a4, a5);
-        }
-    };
-    return registerAbi(name, true, makeAbi(name, in_regs, out_regs, &Impl.call));
-}
-
-/// Generate an export type from only its name, register counts and target
-/// implementation function.
-pub fn Export(comptime name: []const u8, comptime in_regs: u8, comptime out_regs: u8, comptime impl: *const TrampolineFn) type {
-    return registerAbi(name, false, makeAbi(name, in_regs, out_regs, impl));
-}
-
-/// Wrap a generated ABI struct in a type that registers itself: when the
-/// returned type is referenced, its `comptime` block emits the note section
-/// entry and the exported trampoline + metadata symbols (skipped in native
-/// tests).
-fn registerAbi(comptime name: []const u8, comptime is_import: bool, comptime ABI: type) type {
     return struct {
-        const abi: ABI = .{};
-        pub const metadata_enc = abi.metadata_enc;
-        pub const trampoline = abi.trampoline;
-
+        pub const metadata_symbol: []const u8 = name;
+        pub const metadata_enc: @TypeOf(meta) = meta;
         comptime {
             if (!builtin.is_test) {
-                const section = if (is_import) ".polkavm_imports" else ".polkavm_exports";
-                const flags = if (is_import) "R" else "Ra";
                 const padding = if (riscv32) "" else "\n.4byte 0\n";
-                const symbols = if (is_import) ".text.polkavm_imports" else ".text.polkavm_exports";
-                asm (".pushsection " ++ section ++ ",\"" ++ flags ++ "\",@note\n" ++
-                        "\n.byte 0x01" ++
-                        "\nauipc zero, %pcrel_hi(" ++ name ++ "_METADATA)" ++ padding ++
-                        "\nauipc zero, %pcrel_hi(" ++ name ++ "_trampoline)" ++ padding ++
-                        "\n.popsection\n");
-                @export(trampoline, .{ .name = name ++ "_trampoline", .section = symbols ++ name, .linkage = .strong });
+                if (is_import) {
+                    asm (importTrampolineAsm(name));
+                    asm (".pushsection " ++ polkavm_import_section ++ ",\"R\",@note\n" ++
+                            "\n.byte 0x01" ++
+                            "\nauipc zero, %pcrel_hi(" ++ name ++ "_METADATA)" ++ padding ++
+                            "\nauipc zero, %pcrel_hi(" ++ name ++ "_trampoline)" ++ padding ++
+                            "\n.popsection\n");
+                } else {
+                    asm (".pushsection " ++ polkavm_export_section ++ ",\"Ra\",@note\n" ++
+                            "\n.byte 0x01" ++
+                            "\nauipc zero, %pcrel_hi(" ++ name ++ "_METADATA)" ++ padding ++
+                            "\nauipc zero, %pcrel_hi(" ++ name ++ "_trampoline)" ++ padding ++
+                            "\n.popsection\n");
+                    @export(tramp_ptr, .{ .name = name ++ "_trampoline", .section = ".text.polkavm_exports" ++ name, .linkage = .strong });
+                }
                 @export(&metadata_enc, .{ .name = name ++ "_METADATA", .section = ".polkavm_metadata_dyn", .linkage = .strong });
             }
         }
+    };
+}
+
+/// Generate an import type from its name and typed logic signature:
+/// `servicez.Import("get_third_number", fn () u32)`.
+/// Register counts are derived from the signature types; a slice parameter is
+/// passed as its pointer and length registers.
+pub fn Import(comptime name: []const u8, comptime Sig: type) type {
+    const sig_info = switch (@typeInfo(Sig)) {
+        .@"fn" => |f| f,
+        else => @compileError("Import expects a function type"),
+    };
+    if (!std.meta.eql(sig_info.attrs.@"callconv", .auto)) {
+        @compileError("import signature '" ++ name ++ "' must not use callconv(.c); only the generated trampoline does");
+    }
+    const F = LogicFn(Sig);
+    const counts = signatureRegs(F);
+    if (counts.in > 6) @compileError("too many input registers for import " ++ name);
+    if (counts.out > 2) @compileError("too many output registers for import " ++ name);
+    const Impl = ImportImpl(name, F);
+    const ABI = registerAbi(name, true, counts.in, counts.out, &Impl.call);
+    return struct {
+        pub const trampoline = &Impl.call;
+        pub const metadata_symbol: []const u8 = name;
+        pub const metadata_enc = ABI.metadata_enc;
+        pub const abi = ABI;
+    };
+}
+
+/// Generate an export type from its name and plain logic function pointer:
+/// `servicez.Export("add_numbers", &addNumbers)`.
+/// The logic function must not use `callconv(.c)`; the generated trampoline
+/// is the C-callconv entry point and maps slice parameters to pointer+length
+/// register pairs.
+pub fn Export(comptime name: []const u8, comptime impl: anytype) type {
+    const PtrTy = @TypeOf(impl);
+    const child = switch (@typeInfo(PtrTy)) {
+        .pointer => |p| p.child,
+        else => @compileError("Export expects a function pointer"),
+    };
+    const sig_info = switch (@typeInfo(child)) {
+        .@"fn" => |f| f,
+        else => @compileError("Export expects a function pointer"),
+    };
+    if (!std.meta.eql(sig_info.attrs.@"callconv", .auto)) {
+        @compileError("export logic function '" ++ name ++ "' must not use callconv(.c); only the generated trampoline does");
+    }
+    const F = LogicFn(child);
+    const counts = signatureRegs(F);
+    if (counts.in > 6) @compileError("too many input registers for export " ++ name);
+    if (counts.out > 2) @compileError("too many output registers for export " ++ name);
+    const E = ExportImpl(F, @ptrCast(impl));
+    const tramp = exportTrampoline(counts.in, E);
+    const ABI = registerAbi(name, false, counts.in, counts.out, tramp);
+    return struct {
+        pub const logic = impl;
+        pub const trampoline = tramp;
+        pub const metadata_symbol: []const u8 = name;
+        pub const metadata_enc = ABI.metadata_enc;
+        pub const abi = ABI;
     };
 }
 
@@ -255,4 +621,51 @@ pub fn Declarations(comptime types: []const type) void {
     for (types) |T| {
         _ = T;
     }
+}
+
+test "slice registers pack pointer and length" {
+    const data = [_]u8{ 1, 2, 3 };
+    const s: []const u8 = &data;
+    const regs = packArgs(&.{ []const u8, u32 }, .{ s, 7 });
+    try std.testing.expectEqual(@as(Reg, @intCast(@intFromPtr(s.ptr))), regs[0]);
+    try std.testing.expectEqual(@as(Reg, 3), regs[1]);
+    try std.testing.expectEqual(@as(Reg, 7), regs[2]);
+
+    const back = regsToSlice([]const u8, regs[0], regs[1]);
+    try std.testing.expectEqualSlices(u8, s, back);
+    const empty = regsToSlice([]const u8, 0, 0);
+    try std.testing.expectEqual(@as(usize, 0), empty.len);
+}
+
+test "wide integer registers pack low then high" {
+    if (comptime @bitSizeOf(Reg) == 64) {
+        const v: u128 = 0x112233445566778899aabbccddeeff00;
+        const parts = wideToRegs(u128, v);
+        try std.testing.expectEqual(@as(Reg, 0x99aabbccddeeff00), parts[0]);
+        try std.testing.expectEqual(@as(Reg, 0x1122334455667788), parts[1]);
+        try std.testing.expectEqual(v, regsToWide(u128, parts[0], parts[1]));
+    }
+}
+
+test "export trampoline unpacks slices and packs scalar return" {
+    const Impl = struct {
+        fn sumSlice(s: []const u8) u32 {
+            var total: u32 = 0;
+            for (s) |b| total +%= b;
+            return total;
+        }
+    };
+    const SumSliceTest = Export("sum_slice_test", &Impl.sumSlice);
+    const data = [_]u8{ 1, 2, 3 };
+    const result = SumSliceTest.trampoline(@intCast(@intFromPtr(&data)), data.len);
+    try std.testing.expectEqual(@as(ReturnTy, 6), result);
+    try std.testing.expectEqual(@as(u32, 6), Impl.sumSlice(&data));
+}
+
+test "import trampoline packs slices as pointer and length" {
+    const ImportSliceTest = Import("test_import_slice", fn ([]const u8, u32) u32);
+    const data = [_]u8{ 1, 2, 3 };
+    const result = ImportSliceTest.trampoline(&data, 7);
+    const expected: ReturnTy = @as(ReturnTy, @intCast(@intFromPtr(&data))) + 3 + 7;
+    try std.testing.expectEqual(expected, result);
 }

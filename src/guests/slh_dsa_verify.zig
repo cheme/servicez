@@ -10,9 +10,6 @@ const Scheme = slh_dsa.SlhDsaShake_128f;
 const PublicKey = Scheme.PublicKey;
 const Signature = Scheme.Signature;
 
-const ReturnTy = servicez.ReturnTy;
-const Reg = servicez.Reg;
-
 pub const public_key_length: u32 = @intCast(PublicKey.encoded_length);
 pub const signature_length: u32 = @intCast(Signature.encoded_length);
 
@@ -33,95 +30,41 @@ fn verifyRaw(
     return 1;
 }
 
-fn sliceFromAddr(comptime T: type, addr: u32, len: u32) []const T {
-    if (len == 0) return &.{};
-    const ptr: [*]const T = @ptrFromInt(@as(usize, addr));
-    return ptr[0..len];
-}
-
-fn verifyFromAddrs(pk_addr: u32, sig_addr: u32, msg_addr: u32, msg_len: u32, ctx_addr: u32, ctx_len: u32) u32 {
-    const pk: *const [PublicKey.encoded_length]u8 = @ptrFromInt(@as(usize, pk_addr));
-    const sig: *const [Signature.encoded_length]u8 = @ptrFromInt(@as(usize, sig_addr));
-    return verifyRaw(pk, sig, sliceFromAddr(u8, msg_addr, msg_len), sliceFromAddr(u8, ctx_addr, ctx_len));
-}
-
-fn publicKeyLength(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a0, a1, a2, a3, a4, a5 };
-    return public_key_length;
-}
-
-fn signatureLength(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a0, a1, a2, a3, a4, a5 };
-    return signature_length;
-}
-
-fn scratchPtr(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a0, a1, a2, a3, a4, a5 };
-    return @truncate(@intFromPtr(&scratch));
-}
-
-fn scratchLen(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a0, a1, a2, a3, a4, a5 };
-    return @intCast(scratch_len);
-}
-
-fn verify(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    _ = .{ a4, a5 };
-    return verifyFromAddrs(@truncate(a0), @truncate(a1), @truncate(a2), @truncate(a3), 0, 0);
+fn verify(pk: *const [PublicKey.encoded_length]u8, sig: *const [Signature.encoded_length]u8, msg: []const u8) u32 {
+    return verifyRaw(pk, sig, msg, "");
 }
 
 fn verifyWithContext(
-    a0: Reg,
-    a1: Reg,
-    a2: Reg,
-    a3: Reg,
-    a4: Reg,
-    a5: Reg,
-) callconv(.c) ReturnTy {
-    return verifyFromAddrs(@truncate(a0), @truncate(a1), @truncate(a2), @truncate(a3), @truncate(a4), @truncate(a5));
+    pk: *const [PublicKey.encoded_length]u8,
+    sig: *const [Signature.encoded_length]u8,
+    msg: []const u8,
+    ctx: []const u8,
+) u32 {
+    return verifyRaw(pk, sig, msg, ctx);
 }
 
-const PublicKeyLength = servicez.Export("slh_dsa_public_key_length", 0, 1, &publicKeyLength);
-const SignatureLength = servicez.Export("slh_dsa_signature_length", 0, 1, &signatureLength);
-const ScratchPtr = servicez.Export("slh_dsa_scratch_ptr", 0, 1, &scratchPtr);
-const ScratchLen = servicez.Export("slh_dsa_scratch_len", 0, 1, &scratchLen);
-const Verify = servicez.Export("slh_dsa_verify", 4, 1, &verify);
-const VerifyWithContext = servicez.Export("slh_dsa_verify_with_context", 6, 1, &verifyWithContext);
+fn publicKeyLength() u32 {
+    return public_key_length;
+}
+
+fn signatureLength() u32 {
+    return signature_length;
+}
+
+fn scratchPtr() u32 {
+    return @truncate(@intFromPtr(&scratch));
+}
+
+fn scratchLen() u32 {
+    return @intCast(scratch_len);
+}
+
+const PublicKeyLength = servicez.Export("slh_dsa_public_key_length", &publicKeyLength);
+const SignatureLength = servicez.Export("slh_dsa_signature_length", &signatureLength);
+const ScratchPtr = servicez.Export("slh_dsa_scratch_ptr", &scratchPtr);
+const ScratchLen = servicez.Export("slh_dsa_scratch_len", &scratchLen);
+const Verify = servicez.Export("slh_dsa_verify", &verify);
+const VerifyWithContext = servicez.Export("slh_dsa_verify_with_context", &verifyWithContext);
 
 // SLH-DSA verification keeps a full signature on the stack.
 const min_stack_size: u32 = 256 * 1024;

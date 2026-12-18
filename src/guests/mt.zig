@@ -6,7 +6,6 @@ const SmallRng = std.Random.DefaultPrng;
 const ReturnTy = servicez.ReturnTy;
 const Reg = servicez.Reg;
 const zig_version_api = servicez.zig_version_api;
-const metaToExtern = servicez.metaToExtern;
 const ExternMetadata = servicez.ExternMetadata;
 const Writer = std.Io.Writer;
 
@@ -131,36 +130,30 @@ const MainExt = struct {
     }
 
     pub const metadata_symbol: []const u8 = "main";
-
-    pub const metadata = metaToExtern(ExternMetadata{
-        .version = zig_version_api,
+    pub const metadata_enc = servicez.externMetadataEnc(metadata);
+    const metadata = ExternMetadata{
+        .version = 1,
         .flags = 0,
-        //.symbol_length = std.mem.len(METADATA_SYMBOL),
-        .symbol_length = metadata_symbol.len,
-        //.symbol_length = @sizeOf std.mem.len(METADATA_SYMBOL),
         .symbol = metadata_symbol,
-        //.symbol = "refine_ext",
         .input_regs = 0,
-        .output_regs = 0,
-    });
+        .output_regs = 1,
+        .index = null,
+    };
 };
 
 // TODO should corevm_yield_console_data_ext have a size limit?? should really.
 // TODO should we have const size variant, with fix len buffer.
 const WriteConsoleData = struct {
     pub const metadata_symbol: []const u8 = "corevm_yield_console_data_ext";
-    //extern fn GetThirdNumber() u32;
-    // TODO is v2 in rust proc macro
-    pub const index = std.hash.XxHash32.hash(0, metadata_symbol);
-    pub const metadata = servicez.metaToExtern(servicez.ExternMetadata{
-        .version = zig_version_api,
+    pub const metadata_enc = servicez.externMetadataEnc(metadata);
+    const metadata = ExternMetadata{
+        .version = 1,
         .flags = 0,
-        .symbol_length = metadata_symbol.len,
         .symbol = metadata_symbol,
         .input_regs = 3,
         .output_regs = 0,
-        .index = index,
-    });
+        .index = null,
+    };
     pub fn trampoline(
         stream: Reg,
         address: Reg,
@@ -169,9 +162,7 @@ const WriteConsoleData = struct {
         a4: Reg,
         a5: Reg,
     ) callconv(.c) ReturnTy {
-        const filler_64 = if (servicez.riscv32) "" else "\n\n.4byte 0";
-
-        _ = asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.4byte " ++ std.fmt.comptimePrint("{}", .{index}) ++ filler_64 ++ "\n"
+        return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.8byte " ++ metadata_symbol ++ "_METADATA\n\n"
             : [ret] "={A0}" (-> ReturnTy), // ra
             : [stream] "{A0}" (stream),
               [address] "{A1}" (address),
@@ -180,8 +171,6 @@ const WriteConsoleData = struct {
               [a4] "{A4}" (a4),
               [a5] "{A5}" (a5),
             : .{});
-
-        return 0;
     }
 };
 
@@ -195,10 +184,10 @@ const imports: []const servicez.ExportDef = &.{
 
 comptime {
     asm (servicez.metaExports(exports));
-    //asm (servicez.metaImports(imports));
+    asm (servicez.metaImports2(imports));
     if (!@import("builtin").is_test) {
         servicez.exportExports(exports);
-        //servicez.exportImports(imports);
+        servicez.exportImports(imports);
     }
 }
 

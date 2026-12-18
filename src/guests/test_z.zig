@@ -1,6 +1,5 @@
 const servicez = @import("servicez");
 const mod_scale = servicez.scale;
-const metaToExtern = servicez.metaToExtern;
 const ExternMetadata = servicez.ExternMetadata;
 const ExportOptions = @import("std").builtin.ExportOptions;
 const ExternOptions = @import("std").builtin.ExternOptions;
@@ -104,30 +103,28 @@ const RefineExt = struct {
     }
 
     pub const metadata_symbol: []const u8 = "refine_ext";
-
-    pub const metadata = metaToExtern(ExternMetadata{
-        .version = zig_version_api,
+    pub const metadata_enc = servicez.externMetadataEnc(metadata);
+    const metadata = ExternMetadata{
+        .version = 1,
         .flags = 0,
-        //.symbol_length = std.mem.len(METADATA_SYMBOL),
-        .symbol_length = metadata_symbol.len,
-        //.symbol_length = @sizeOf std.mem.len(METADATA_SYMBOL),
         .symbol = metadata_symbol,
-        //.symbol = "refine_ext",
         .input_regs = 2,
-        .output_regs = 1,
-    });
+        .output_regs = 2,
+        .index = null,
+    };
 };
 
 const ParamAllocExt = struct {
-    pub const metadata_symbol: []const u8 = "alloc";
-    pub const metadata = metaToExtern(ExternMetadata{
-        .version = zig_version_api,
+    pub const metadata_symbol: []const u8 = "param_alloc_ext";
+    pub const metadata_enc = servicez.externMetadataEnc(metadata);
+    const metadata = ExternMetadata{
+        .version = 1,
         .flags = 0,
-        .symbol_length = metadata_symbol.len,
         .symbol = metadata_symbol,
         .input_regs = 1,
         .output_regs = 1,
-    });
+        .index = null,
+    };
 
     pub fn trampoline(
         a0: Reg,
@@ -138,25 +135,32 @@ const ParamAllocExt = struct {
         a5: Reg,
     ) callconv(.c) ReturnTy {
         _ = .{ a1, a2, a3, a4, a5 };
-        return @intFromPtr(param_heap.alloc(a0));
+        const ptr = param_heap.alloc(@intCast(a0)) orelse return 0;
+        return @intCast(@intFromPtr(ptr));
     }
 };
 
 const IsAuthorizedExt = struct {
     pub const metadata_symbol: []const u8 = "is_authorized_ext";
-    pub const metadata = metaToExtern(ExternMetadata{
-        .version = zig_version_api,
+    pub const metadata_enc = servicez.externMetadataEnc(metadata);
+    const metadata = ExternMetadata{
+        .version = 1,
         .flags = 0,
-        .symbol_length = metadata_symbol.len,
         .symbol = metadata_symbol,
-        .input_regs = 1,
-        .output_regs = 1,
-    });
+        .input_regs = 2,
+        .output_regs = 2,
+        .index = null,
+    };
 
     // 1 compact is 0 as type and 1 << 2 (type on 2 bit
     const ok_auth: [3]u8 = .{ 1, 1 << 2, 1 };
     const ko_auth: [3]u8 = .{ 1, 1 << 2, 0 };
     const err_auth: [1]u8 = .{0};
+
+    fn packPtrLen(ptr: usize, len: usize) ReturnTy {
+        const shift = @bitSizeOf(Reg);
+        return @as(ReturnTy, ptr) | (@as(ReturnTy, len) << shift);
+    }
     pub fn trampoline(
         a0: Reg,
         a1: Reg,
@@ -176,18 +180,11 @@ const IsAuthorizedExt = struct {
         var result: AuthParams = undefined;
         var builder = mod_scale.Builder(AuthParams){ .in = &in_r, .instance = &result, .oalloc = alloc };
         typeApply(AuthParams, &builder) catch {
-            return ((@as(u64, @intFromPtr(&err_auth)) << 32) | @as(u64, @sizeOf(@TypeOf(err_auth))));
+            return packPtrLen(@intFromPtr(&err_auth), @sizeOf(@TypeOf(err_auth)));
         };
         defer result.deinit(alloc);
-        // ptr<<32 & size as u32
-        // of encoded of Option::<AuthOutput>
-        // -> why Option... ok, None is probably error passing.
-        // AuthOutput is a bounded bytes vec of max len 256
-        // so 256 len get scale encoded in 2 bytes plus one bytes of option then
-        // max buf is 259.
-        // But here for example we encode a 1 byte reply (yes or no) so 1 for some then 1
-        // for len then 1 for ok.
-        return ((@as(u64, @intFromPtr(&ok_auth)) << 32) | @as(u64, @sizeOf(@TypeOf(ok_auth))));
+        // Pointer in a0, length in a1, matching the PolkaVM (u64, u64) ABI.
+        return packPtrLen(@intFromPtr(&ok_auth), @sizeOf(@TypeOf(ok_auth)));
     }
 };
 

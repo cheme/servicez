@@ -8,7 +8,6 @@ const builtin = @import("builtin");
 
 const servicez = @import("servicez");
 const mod_scale = servicez.scale;
-const metaToExtern = servicez.metaToExtern;
 const ExternMetadata = servicez.ExternMetadata;
 const utils = servicez.utils;
 const mod_jam = servicez.jam;
@@ -17,7 +16,6 @@ const BoundedArray = utils.BoundedArray;
 const typeApply = mod_scale.typeApply;
 const ReturnTy = servicez.ReturnTy;
 const Reg = servicez.Reg;
-const zig_version_api = servicez.zig_version_api;
 const CoreIndex = mod_jam.CoreIndex;
 const ServiceId = mod_jam.ServiceId;
 const WorkPayload = mod_jam.WorkPayload;
@@ -110,21 +108,19 @@ pub fn primesInRange(start_i: u64, end: u64) CorePrimes {
     return result;
 }
 
-const Refine = struct {
-    pub const metadata_symbol: []const u8 = "get_third_number";
-
-    pub const index = std.hash.XxHash32.hash(0, metadata_symbol);
-    pub const metadata = servicez.metaToExtern(servicez.ExternMetadata{
-        .version = zig_version_api,
+const RefineExt = struct {
+    pub const metadata_symbol: []const u8 = "refine_ext";
+    pub const metadata_enc = servicez.externMetadataEnc(metadata);
+    const metadata = ExternMetadata{
+        .version = 1,
         .flags = 0,
-        .symbol_length = metadata_symbol.len,
         .symbol = metadata_symbol,
-        .input_regs = 0,
-        .output_regs = 1,
-        .index = index,
-    });
-    // TODO should use @export like for exports.
-    pub noinline fn trampoline(
+        .input_regs = 2,
+        .output_regs = 2,
+        .index = null,
+    };
+
+    pub fn trampoline(
         a0: Reg,
         a1: Reg,
         a2: Reg,
@@ -133,56 +129,33 @@ const Refine = struct {
         a5: Reg,
     ) callconv(.c) ReturnTy {
         _ = .{ a0, a1, a2, a3, a4, a5 };
-        //    11f0:0000000b          .insn 4, 0x000b
-        //    11f4:00002017          auipc zero,0x2
-        //    11f8:8082                ret
-
-        //return asm (".insn r 0xb, 0, 0, zero, zero, zero\n\nauipc zero, %pcrel_hi(%[ret])\n"
-        //return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n"
-        //    : [ret] "=rdi" (-> ReturnTy),
-        //    :
-        //    : .{});
-
-        // TODO 0x01 from a metadata actual index
-        //return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.4byte " ++ metadata_symbol ++ "_METADATA\n"
-        //return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.4byte " ++ metadata_symbol ++ "_METADATA\n"
-        return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.4byte " ++ std.fmt.comptimePrint("{}", .{index}) ++ "\n"
-            : [ret] "=rdi" (-> ReturnTy),
-            :
-            : .{});
-
-        //asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.4byte test_METADATA\n");
-        //return 5;
-        //return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\nauipc zero, %pcrel_hi(%[tes])\n"
-        //    : [ret] "=rdi" (-> ReturnTy),
-        //    : [tes] "rdi" (a),
-        //    : .{});
-
-        // asm (".insn r 0xb, 0, 0, zero, zero, zero\n\nauipc zero, %pcrel_hi({8})\n"
-        //        return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\nauipc zero, %pcrel_hi(%[ret])\n"
-        //            : [ret] "=&r8" (-> ReturnTy),
-        //            : [a0] "rdi" (a0),
-        //              [a1] "rax" (a1),
-        //              [a2] "rdx" (a2),
-        //              [a3] "rbp" (a3),
-        //              [a4] "r10" (a4),
-        //              [a5] "r11" (a5),
-        //            : .{});
+        return 0;
     }
+};
 
-    //        Reg::A0 => rdi,
-    //        Reg::A1 => rax,
-    //        Reg::SP => rsi,
-    //        Reg::RA => rbx,
-    //        Reg::A2 => rdx,
-    //        Reg::A3 => rbp,
-    //        Reg::S0 => r8,
-    //        Reg::S1 => r9,
-    //        Reg::A4 => r10,
-    //        Reg::A5 => r11,
-    //        Reg::T0 => r13,
-    //        Reg::T1 => r14,
-    //        Reg::T2 => r12,
+const AccumulateExt = struct {
+    pub const metadata_symbol: []const u8 = "accumulate_ext";
+    pub const metadata_enc = servicez.externMetadataEnc(metadata);
+    const metadata = ExternMetadata{
+        .version = 1,
+        .flags = 0,
+        .symbol = metadata_symbol,
+        .input_regs = 2,
+        .output_regs = 2,
+        .index = null,
+    };
+
+    pub fn trampoline(
+        a0: Reg,
+        a1: Reg,
+        a2: Reg,
+        a3: Reg,
+        a4: Reg,
+        a5: Reg,
+    ) callconv(.c) ReturnTy {
+        _ = .{ a0, a1, a2, a3, a4, a5 };
+        return 0;
+    }
 };
 
 fn refine(
@@ -288,4 +261,16 @@ test "check_primes" {
         try std.testing.expectEqual(nb, firts.nb);
     }
     //std.debug.assert(false);
+}
+
+const exports: []const servicez.ExportDef = &.{
+    .{ .T = RefineExt, .name = "refine_ext" },
+    .{ .T = AccumulateExt, .name = "accumulate_ext" },
+};
+
+comptime {
+    asm (servicez.metaExports(exports));
+    if (!builtin.is_test) {
+        servicez.exportExports(exports);
+    }
 }

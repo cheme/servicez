@@ -12,7 +12,7 @@ pub const polkavm_metadata_section = ".polkavm_metadata_dyn";
 pub const riscv32 = builtin.target.cpu.arch == .riscv32; // * 2 on riscv64
 pub const riscv64 = builtin.target.cpu.arch == .riscv64;
 
-pub const is_freestanding = builtin.target.abi == .freestanding;
+pub const is_freestanding = builtin.target.os.tag == .freestanding;
 
 // TODO should be is_32 (not just riscv32)
 pub const Reg = if (riscv32) u32 else u64; // * 2 on riscv64
@@ -186,6 +186,35 @@ pub fn exportImports(exs: []const ExportDef) void {
     inline for (exs) |e| {
         @export(&e.T.trampoline, .{ .name = e.name ++ "_trampoline", .section = ".text.polkavm_imports" ++ e.name, .linkage = .strong });
         @export(&e.T.metadata_enc, .{ .name = e.name ++ "_METADATA", .section = ".polkavm_metadata_dyn", .linkage = .strong });
+    }
+}
+
+/// Minimal freestanding memory primitives; Zig static libraries do not bundle compiler_rt.
+/// Kept intrinsic-free so they never lower into a call to themselves.
+fn guestMemcpy(dest: ?[*]u8, src: ?[*]const u8, len: usize) callconv(.c) ?[*]u8 {
+    @setRuntimeSafety(false);
+    @disableIntrinsics();
+    const d = dest orelse return dest;
+    const s = src orelse return dest;
+    var i: usize = 0;
+    while (i < len) : (i += 1) d[i] = s[i];
+    return dest;
+}
+
+fn guestMemset(dest: ?[*]u8, value: c_int, len: usize) callconv(.c) ?[*]u8 {
+    @setRuntimeSafety(false);
+    @disableIntrinsics();
+    const d = dest orelse return dest;
+    const byte: u8 = @truncate(@as(c_uint, @bitCast(value)));
+    var i: usize = 0;
+    while (i < len) : (i += 1) d[i] = byte;
+    return dest;
+}
+
+comptime {
+    if (builtin.os.tag == .freestanding and !builtin.is_test) {
+        @export(&guestMemcpy, .{ .name = "memcpy", .linkage = .strong });
+        @export(&guestMemset, .{ .name = "memset", .linkage = .strong });
     }
 }
 

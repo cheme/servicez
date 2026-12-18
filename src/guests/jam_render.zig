@@ -137,6 +137,48 @@ const JamRenderExt = struct {
     }
 };
 
+const JamRenderSignedExt = struct {
+    pub const metadata_symbol: []const u8 = "jam_render_signed_ext";
+    pub const metadata_enc = servicez.externMetadataEnc(metadata);
+    const metadata = ExternMetadata{
+        .version = 1,
+        .flags = 0,
+        .symbol = metadata_symbol,
+        .input_regs = 3,
+        .output_regs = 1,
+        .index = null,
+    };
+
+    /// a0 = pointer to jam-codec bytes of SignedAuthParams (AuthParams
+    /// followed by the fixed-size SLH-DSA signature), a1 = byte length,
+    /// a2 = output format (0 = TOML, 1 = JSON).
+    pub fn trampoline(
+        a0: Reg,
+        a1: Reg,
+        a2: Reg,
+        a3: Reg,
+        a4: Reg,
+        a5: Reg,
+    ) callconv(.c) ReturnTy {
+        _ = .{ a3, a4, a5 };
+        if (a2 > std.math.maxInt(u32)) return 1;
+        const format = jam.OutputFormat.fromInt(@intCast(a2)) orelse return 1;
+
+        const len: usize = @intCast(a1);
+        const encoded: []const u8 = if (len == 0) &.{} else blk: {
+            const ptr: [*]const u8 = @ptrFromInt(@as(usize, @intCast(a0)));
+            break :blk ptr[0..len];
+        };
+
+        var in_reader = std.Io.Reader.fixed(encoded);
+        var out_buf: [256]u8 = undefined;
+        var out_writer = consoleWriter(&out_buf);
+        jam.renderSigned(format, &in_reader, &out_writer) catch return 2;
+        out_writer.flush() catch return 3;
+        return 0;
+    }
+};
+
 const ScratchPtr = struct {
     pub const metadata_symbol: []const u8 = "jam_render_scratch_ptr";
     pub const metadata_enc = servicez.externMetadataEnc(metadata);
@@ -189,9 +231,34 @@ const ScratchLen = struct {
 
 const exports: []const servicez.ExportDef = &.{
     .{ .T = JamRenderExt, .name = "jam_render_ext" },
+    .{ .T = JamRenderSignedExt, .name = "jam_render_signed_ext" },
     .{ .T = ScratchPtr, .name = "jam_render_scratch_ptr" },
     .{ .T = ScratchLen, .name = "jam_render_scratch_len" },
 };
+
+test "render signed auth params" {
+    // Minimal jam-codec AuthParams: 179 zero bytes.
+    const data_bytes: [179]u8 = @splat(0);
+    var encoded: [data_bytes.len + jam.slh_dsa_signature_length]u8 = undefined;
+    @memcpy(encoded[0..data_bytes.len], &data_bytes);
+    @memset(encoded[data_bytes.len..], 0xab);
+
+    var in_reader = std.Io.Reader.fixed(&encoded);
+    var buf: [65536]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buf);
+    try jam.renderSigned(.toml, &in_reader, &writer);
+    const rendered = writer.buffered();
+    try std.testing.expect(std.mem.indexOf(u8, rendered, "data = {") != null);
+    try std.testing.expect(std.mem.indexOf(u8, rendered, "signature = \"0xabab") != null);
+
+    var json_reader = std.Io.Reader.fixed(&encoded);
+    var json_buf: [65536]u8 = undefined;
+    var json_writer = std.Io.Writer.fixed(&json_buf);
+    try jam.renderSigned(.json, &json_reader, &json_writer);
+    const json = json_writer.buffered();
+    try std.testing.expect(std.mem.indexOf(u8, json, "\"data\": {") != null);
+    try std.testing.expect(std.mem.indexOf(u8, json, "\"signature\": \"0xabab") != null);
+}
 
 const imports: []const servicez.ExportDef = &.{
     .{ .T = WriteConsoleData, .name = "corevm_yield_console_data_ext" },

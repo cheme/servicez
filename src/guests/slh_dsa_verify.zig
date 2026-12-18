@@ -19,7 +19,7 @@ pub const signature_length: u32 = @intCast(Signature.encoded_length);
 
 /// Guest-owned scratch buffer the host can fill with public key, signature,
 /// message and context before calling the verification primitives.
-const scratch_len: usize = public_key_length + signature_length + 256;
+const scratch_len: usize = public_key_length + signature_length + 64 * 1024;
 var scratch: [scratch_len]u8 = undefined;
 
 fn verifyRaw(

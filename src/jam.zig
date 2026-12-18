@@ -108,6 +108,16 @@ pub const WorkItem = struct {
     }
 };
 
+/// Signature size of the SLH-DSA-SHAKE-128f verifier guest.
+pub const slh_dsa_signature_length = 17088;
+
+/// Wrapper rendered by the signed jam-codec service: the encoded AuthParams
+/// followed by the raw SLH-DSA signature bytes.
+pub const SignedAuthParams = struct {
+    data: AuthParams,
+    signature: [slh_dsa_signature_length]u8,
+};
+
 /// JAM compact integer encoding (leading-ones prefix), as used by the Rust
 /// `jam-codec` crate. This differs from the legacy SCALE compact encoding in
 /// `scale.zig`.
@@ -490,6 +500,12 @@ pub fn render(format: OutputFormat, in: *std.Io.Reader, out: *std.Io.Writer) !vo
     return renderType(AuthParams, format, in, out);
 }
 
+/// Decode jam-codec encoded `SignedAuthParams` as a stream and render TOML or
+/// JSON.
+pub fn renderSigned(format: OutputFormat, in: *std.Io.Reader, out: *std.Io.Writer) !void {
+    return renderType(SignedAuthParams, format, in, out);
+}
+
 test "compact int matches jam-codec encoding" {
     const cases = .{
         .{ @as(u64, 0), &[_]u8{0x00} },
@@ -624,4 +640,28 @@ test "render optional prerequisite absent" {
     const json = json_out.buffered();
     try std.testing.expect(std.mem.indexOf(u8, json, "\"prerequisite\": null") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"items\": []") != null);
+}
+
+test "render signed auth params wrapper" {
+    const data: [179]u8 = @splat(0);
+    var encoded: [data.len + slh_dsa_signature_length]u8 = undefined;
+    @memcpy(encoded[0..data.len], &data);
+    @memset(encoded[data.len..], 0xcd);
+
+    var toml_in = std.Io.Reader.fixed(&encoded);
+    var toml_buf: [65536]u8 = undefined;
+    var toml_out = std.Io.Writer.fixed(&toml_buf);
+    try renderSigned(.toml, &toml_in, &toml_out);
+    const toml = toml_out.buffered();
+    try std.testing.expect(std.mem.indexOf(u8, toml, "data = {") != null);
+    try std.testing.expect(std.mem.indexOf(u8, toml, "signature = \"0xcdcd") != null);
+    try std.testing.expect(std.mem.indexOf(u8, toml, "core = 0") != null);
+
+    var json_in = std.Io.Reader.fixed(&encoded);
+    var json_buf: [65536]u8 = undefined;
+    var json_out = std.Io.Writer.fixed(&json_buf);
+    try renderSigned(.json, &json_in, &json_out);
+    const json = json_out.buffered();
+    try std.testing.expect(std.mem.indexOf(u8, json, "\"data\": {") != null);
+    try std.testing.expect(std.mem.indexOf(u8, json, "\"signature\": \"0xcdcd") != null);
 }

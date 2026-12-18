@@ -3,7 +3,7 @@
 //! the Rust host examples.
 //!
 //! The host maintains a merkle-proven external store (port of the `jam_public`
-//! tutorial state store, see `src/store.zig` and the Rust host `store.rs`).
+//! tutorial state store, see `src/example/store.zig` and the Rust host `store.rs`).
 //! Operations:
 //! - `linking_register_pvm(name_ptr, name_len, out_root_ptr)` registers a PVM
 //!   blob dependency by name. The host updates the store with the blob hash
@@ -12,7 +12,7 @@
 //!   bundle_ptr, bundle_len)` is the refine path. `bundle` is the passed store
 //!   root (32 bytes) followed by a proof (512 bytes) that the PVM blob is in
 //!   the store. The service checks the proof against the passed root with
-//!   `servicez.store`, remembers that root as the refine root, then resolves
+//!   `example/store.zig`, remembers that root as the refine root, then resolves
 //!   the function pointer through the host. The host only returns a pointer
 //!   when the PVM blob name was registered first.
 //! - `linking_accumulate(new_root_ptr)` is the accumulate path. It stores the
@@ -28,7 +28,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const servicez = @import("servicez");
-const store = servicez.store;
+const store = @import("example_store");
 
 const ExternMetadata = servicez.ExternMetadata;
 const ReturnTy = servicez.ReturnTy;

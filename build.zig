@@ -125,13 +125,20 @@ pub fn build(b: *std.Build) void {
         .target = target,
     });
 
+    const example_store_mod = b.addModule("example_store", .{
+        .root_source_file = b.path("src/example/store.zig"),
+        .target = target,
+    });
+
     soExample(b, "prime", "src/guests/prime.zig", target, optimize, mod);
     soExample(b, "test_z", "src/guests/test_z.zig", target, optimize, mod);
     soExample(b, "example-hello-world", "src/guests/example-hello-world.zig", target, optimize, mod);
     soExample(b, "mt", "src/guests/mt.zig", target, optimize, mod);
     soExample(b, "jam_render", "src/guests/jam_render.zig", target, optimize, mod);
     soExample(b, "signed_jam_service", "src/guests/signed_jam_service.zig", target, optimize, mod);
-    soExample(b, "linking_service", "src/guests/linking_service.zig", target, optimize, mod);
+    soExampleWithImports(b, "linking_service", "src/guests/linking_service.zig", target, optimize, mod, &.{
+        .{ .name = "example_store", .module = example_store_mod },
+    });
     soExampleWithImports(b, "slh_dsa_verify", "src/guests/slh_dsa_verify.zig", target, optimize, mod, &.{
         .{ .name = "slh_dsa", .module = slh_dsa_mod },
     });
@@ -160,7 +167,7 @@ pub fn build(b: *std.Build) void {
 
     const store_unit_tests = b.addTest(.{
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/store.zig"),
+            .root_source_file = b.path("src/example/store.zig"),
             .target = target,
             .optimize = optimize,
         }),
@@ -230,6 +237,7 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
             .imports = &.{
                 .{ .name = "servicez", .module = mod },
+                .{ .name = "example_store", .module = example_store_mod },
             },
         }),
     });

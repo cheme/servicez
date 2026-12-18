@@ -8,7 +8,6 @@ const builtin = @import("builtin");
 
 const servicez = @import("servicez");
 const mod_scale = servicez.scale;
-const ExternMetadata = servicez.ExternMetadata;
 const utils = servicez.utils;
 const mod_jam = servicez.jam;
 const AuthParams = mod_jam.AuthParams;
@@ -108,55 +107,32 @@ pub fn primesInRange(start_i: u64, end: u64) CorePrimes {
     return result;
 }
 
-const RefineExt = struct {
-    pub const metadata_symbol: []const u8 = "refine_ext";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 2,
-        .output_regs = 2,
-        .index = null,
-    };
+fn refineExt(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a0, a1, a2, a3, a4, a5 };
+    return 0;
+}
 
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a0, a1, a2, a3, a4, a5 };
-        return 0;
-    }
-};
+fn accumulateExt(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a0, a1, a2, a3, a4, a5 };
+    return 0;
+}
 
-const AccumulateExt = struct {
-    pub const metadata_symbol: []const u8 = "accumulate_ext";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 2,
-        .output_regs = 2,
-        .index = null,
-    };
-
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a0, a1, a2, a3, a4, a5 };
-        return 0;
-    }
-};
+const RefineExt = servicez.Export("refine_ext", 2, 2, &refineExt);
+const AccumulateExt = servicez.Export("accumulate_ext", 2, 2, &accumulateExt);
 
 fn refine(
     _core_index: CoreIndex,
@@ -263,14 +239,8 @@ test "check_primes" {
     //std.debug.assert(false);
 }
 
-const exports: []const servicez.ExportDef = &.{
-    .{ .T = RefineExt, .name = "refine_ext" },
-    .{ .T = AccumulateExt, .name = "accumulate_ext" },
-};
-
 comptime {
-    asm (servicez.metaExports(exports));
     if (!builtin.is_test) {
-        servicez.exportExports(exports);
+        servicez.Declarations(&.{ RefineExt, AccumulateExt });
     }
 }

@@ -9,46 +9,15 @@ const builtin = @import("builtin");
 const servicez = @import("servicez");
 const jam = servicez.jam;
 
-const ExternMetadata = servicez.ExternMetadata;
-const ReturnTy = servicez.ReturnTy;
 const Reg = servicez.Reg;
+const ReturnTy = servicez.ReturnTy;
 const Writer = std.Io.Writer;
 
 /// Host-provided scratch memory the host fills with jam-codec bytes.
 const scratch_len: usize = 64 * 1024;
 var scratch: [scratch_len]u8 = undefined;
 
-const WriteConsoleData = struct {
-    pub const metadata_symbol: []const u8 = "corevm_yield_console_data_ext";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 3,
-        .output_regs = 0,
-        .index = null,
-    };
-
-    pub fn trampoline(
-        stream: Reg,
-        address: Reg,
-        len: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.8byte " ++ metadata_symbol ++ "_METADATA\n\n"
-            : [ret] "={A0}" (-> ReturnTy),
-            : [stream] "{A0}" (stream),
-              [address] "{A1}" (address),
-              [len] "{A2}" (len),
-              [a3] "{A3}" (a3),
-              [a4] "{A4}" (a4),
-              [a5] "{A5}" (a5),
-            : .{});
-    }
-};
+const WriteConsoleData = servicez.Import("corevm_yield_console_data_ext", 3, 0);
 
 fn writeConsoleData(stream: servicez.ConsoleStream, bytes: []const u8) void {
     if (bytes.len == 0) return;
@@ -95,146 +64,92 @@ fn consoleWriter(buffer: []u8) Writer {
     };
 }
 
-const JamRenderExt = struct {
-    pub const metadata_symbol: []const u8 = "jam_render_ext";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 3,
-        .output_regs = 1,
-        .index = null,
+fn jamRenderExt(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a3, a4, a5 };
+    if (a2 > std.math.maxInt(u32)) return 1;
+    const format = jam.OutputFormat.fromInt(@intCast(a2)) orelse return 1;
+
+    const len: usize = @intCast(a1);
+    const encoded: []const u8 = if (len == 0) &.{} else blk: {
+        const ptr: [*]const u8 = @ptrFromInt(@as(usize, @intCast(a0)));
+        break :blk ptr[0..len];
     };
 
-    /// a0 = pointer to jam-codec bytes, a1 = byte length, a2 = output format
-    /// (0 = TOML, 1 = JSON). Returns 0 on success, 1 for an invalid format,
-    /// 2 for a decoding error, 3 for an output error.
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a3, a4, a5 };
-        if (a2 > std.math.maxInt(u32)) return 1;
-        const format = jam.OutputFormat.fromInt(@intCast(a2)) orelse return 1;
+    var in_reader = std.Io.Reader.fixed(encoded);
+    var out_buf: [256]u8 = undefined;
+    var out_writer = consoleWriter(&out_buf);
+    jam.render(format, &in_reader, &out_writer) catch return 2;
+    out_writer.flush() catch return 3;
+    return 0;
+}
 
-        const len: usize = @intCast(a1);
-        const encoded: []const u8 = if (len == 0) &.{} else blk: {
-            const ptr: [*]const u8 = @ptrFromInt(@as(usize, @intCast(a0)));
-            break :blk ptr[0..len];
-        };
+fn jamRenderSignedExt(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a3, a4, a5 };
+    if (a2 > std.math.maxInt(u32)) return 1;
+    const format = jam.OutputFormat.fromInt(@intCast(a2)) orelse return 1;
 
-        var in_reader = std.Io.Reader.fixed(encoded);
-        var out_buf: [256]u8 = undefined;
-        var out_writer = consoleWriter(&out_buf);
-        jam.render(format, &in_reader, &out_writer) catch return 2;
-        out_writer.flush() catch return 3;
-        return 0;
-    }
-};
-
-const JamRenderSignedExt = struct {
-    pub const metadata_symbol: []const u8 = "jam_render_signed_ext";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 3,
-        .output_regs = 1,
-        .index = null,
+    const len: usize = @intCast(a1);
+    const encoded: []const u8 = if (len == 0) &.{} else blk: {
+        const ptr: [*]const u8 = @ptrFromInt(@as(usize, @intCast(a0)));
+        break :blk ptr[0..len];
     };
 
-    /// a0 = pointer to jam-codec bytes of SignedAuthParams (AuthParams
-    /// followed by the fixed-size SLH-DSA signature), a1 = byte length,
-    /// a2 = output format (0 = TOML, 1 = JSON).
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a3, a4, a5 };
-        if (a2 > std.math.maxInt(u32)) return 1;
-        const format = jam.OutputFormat.fromInt(@intCast(a2)) orelse return 1;
+    var in_reader = std.Io.Reader.fixed(encoded);
+    var out_buf: [256]u8 = undefined;
+    var out_writer = consoleWriter(&out_buf);
+    jam.renderSigned(format, &in_reader, &out_writer) catch return 2;
+    out_writer.flush() catch return 3;
+    return 0;
+}
 
-        const len: usize = @intCast(a1);
-        const encoded: []const u8 = if (len == 0) &.{} else blk: {
-            const ptr: [*]const u8 = @ptrFromInt(@as(usize, @intCast(a0)));
-            break :blk ptr[0..len];
-        };
+fn scratchPtr(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a0, a1, a2, a3, a4, a5 };
+    return @truncate(@intFromPtr(&scratch));
+}
 
-        var in_reader = std.Io.Reader.fixed(encoded);
-        var out_buf: [256]u8 = undefined;
-        var out_writer = consoleWriter(&out_buf);
-        jam.renderSigned(format, &in_reader, &out_writer) catch return 2;
-        out_writer.flush() catch return 3;
-        return 0;
+fn scratchLen(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a0, a1, a2, a3, a4, a5 };
+    return @intCast(scratch_len);
+}
+
+const JamRenderExt = servicez.Export("jam_render_ext", 3, 1, &jamRenderExt);
+const JamRenderSignedExt = servicez.Export("jam_render_signed_ext", 3, 1, &jamRenderSignedExt);
+const ScratchPtr = servicez.Export("jam_render_scratch_ptr", 0, 1, &scratchPtr);
+const ScratchLen = servicez.Export("jam_render_scratch_len", 0, 1, &scratchLen);
+
+comptime {
+    if (!builtin.is_test) {
+        servicez.Declarations(&.{ JamRenderExt, JamRenderSignedExt, ScratchPtr, ScratchLen, WriteConsoleData });
     }
-};
-
-const ScratchPtr = struct {
-    pub const metadata_symbol: []const u8 = "jam_render_scratch_ptr";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 0,
-        .output_regs = 1,
-        .index = null,
-    };
-
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a0, a1, a2, a3, a4, a5 };
-        return @truncate(@intFromPtr(&scratch));
-    }
-};
-
-const ScratchLen = struct {
-    pub const metadata_symbol: []const u8 = "jam_render_scratch_len";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 0,
-        .output_regs = 1,
-        .index = null,
-    };
-
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a0, a1, a2, a3, a4, a5 };
-        return @intCast(scratch_len);
-    }
-};
-
-const exports: []const servicez.ExportDef = &.{
-    .{ .T = JamRenderExt, .name = "jam_render_ext" },
-    .{ .T = JamRenderSignedExt, .name = "jam_render_signed_ext" },
-    .{ .T = ScratchPtr, .name = "jam_render_scratch_ptr" },
-    .{ .T = ScratchLen, .name = "jam_render_scratch_len" },
-};
+}
 
 test "render signed auth params" {
     // Minimal jam-codec AuthParams: 179 zero bytes.
@@ -258,19 +173,6 @@ test "render signed auth params" {
     const json = json_writer.buffered();
     try std.testing.expect(std.mem.indexOf(u8, json, "\"data\": {") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"signature\": \"0xabab") != null);
-}
-
-const imports: []const servicez.ExportDef = &.{
-    .{ .T = WriteConsoleData, .name = "corevm_yield_console_data_ext" },
-};
-
-comptime {
-    if (!builtin.is_test) {
-        asm (servicez.metaExports(exports));
-        asm (servicez.metaImports2(imports));
-        servicez.exportExports(exports);
-        servicez.exportImports(imports);
-    }
 }
 
 test "render jam-codec auth params to a buffer" {
@@ -298,6 +200,7 @@ test "render jam-codec auth params to a buffer" {
         50,  50,  50,  50,  50,  50,  50,  50,  50,  50,  50,  50,  50,  50,  50,  50,
         4,   0,   1,   2,   250, 64,  0,   0,   0,   0,   0,   0,   0,   3,   0,
     };
+
     var in_reader = std.Io.Reader.fixed(&encoded);
     var buf: [8192]u8 = undefined;
     var out_writer = std.Io.Writer.fixed(&buf);

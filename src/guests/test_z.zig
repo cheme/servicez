@@ -1,6 +1,5 @@
 const servicez = @import("servicez");
 const mod_scale = servicez.scale;
-const ExternMetadata = servicez.ExternMetadata;
 const ExportOptions = @import("std").builtin.ExportOptions;
 const ExternOptions = @import("std").builtin.ExternOptions;
 const std = @import("std");
@@ -89,126 +88,74 @@ var param_heap: ParamAlloc = ParamAlloc{
     .top = 0,
 };
 
-const RefineExt = struct {
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a0, a1, a2, a3, a4, a5 };
-        return 0;
-    }
-
-    pub const metadata_symbol: []const u8 = "refine_ext";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 2,
-        .output_regs = 2,
-        .index = null,
-    };
-};
-
-const ParamAllocExt = struct {
-    pub const metadata_symbol: []const u8 = "param_alloc_ext";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 1,
-        .output_regs = 1,
-        .index = null,
-    };
-
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a1, a2, a3, a4, a5 };
-        const ptr = param_heap.alloc(@intCast(a0)) orelse return 0;
-        return @intCast(@intFromPtr(ptr));
-    }
-};
-
-const IsAuthorizedExt = struct {
-    pub const metadata_symbol: []const u8 = "is_authorized_ext";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 2,
-        .output_regs = 2,
-        .index = null,
-    };
-
-    // 1 compact is 0 as type and 1 << 2 (type on 2 bit
-    const ok_auth: [3]u8 = .{ 1, 1 << 2, 1 };
-    const ko_auth: [3]u8 = .{ 1, 1 << 2, 0 };
-    const err_auth: [1]u8 = .{0};
-
-    fn packPtrLen(ptr: usize, len: usize) ReturnTy {
-        const shift = @bitSizeOf(Reg);
-        return @as(ReturnTy, ptr) | (@as(ReturnTy, len) << shift);
-    }
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a2, a3, a4, a5 };
-        const encoded_ptr: [*]u8 = @ptrFromInt(a0);
-        const encoded: []u8 = encoded_ptr[0..a1];
-
-        //var fbs = std.io.fixedBufferStream(encoded);
-        //const in = fbs.reader();
-        var in_r: std.Io.Reader = .fixed(encoded);
-        const alloc = param_heap.allocator();
-        var result: AuthParams = undefined;
-        var builder = mod_scale.Builder(AuthParams){ .in = &in_r, .instance = &result, .oalloc = alloc };
-        typeApply(AuthParams, &builder) catch {
-            return packPtrLen(@intFromPtr(&err_auth), @sizeOf(@TypeOf(err_auth)));
-        };
-        defer result.deinit(alloc);
-        // Pointer in a0, length in a1, matching the PolkaVM (u64, u64) ABI.
-        return packPtrLen(@intFromPtr(&ok_auth), @sizeOf(@TypeOf(ok_auth)));
-    }
-};
-
-const exports: []const servicez.ExportDef =
-    &.{
-        .{ .T = RefineExt, .name = "refine_ext" },
-        .{ .T = ParamAllocExt, .name = "param_alloc_ext" },
-        .{ .T = IsAuthorizedExt, .name = "is_authorized_ext" },
-    };
-
-comptime {
-    asm (servicez.metaExports(exports));
+fn refineExtTrampoline(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a0, a1, a2, a3, a4, a5 };
+    return 0;
 }
 
+fn paramAllocExtTrampoline(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a1, a2, a3, a4, a5 };
+    const ptr = param_heap.alloc(@intCast(a0)) orelse return 0;
+    return @intCast(@intFromPtr(ptr));
+}
+
+// 1 compact is 0 as type and 1 << 2 (type on 2 bit
+const ok_auth: [3]u8 = .{ 1, 1 << 2, 1 };
+const ko_auth: [3]u8 = .{ 1, 1 << 2, 0 };
+const err_auth: [1]u8 = .{0};
+
+fn packPtrLen(ptr: usize, len: usize) ReturnTy {
+    const shift = @bitSizeOf(Reg);
+    return @as(ReturnTy, ptr) | (@as(ReturnTy, len) << shift);
+}
+
+fn isAuthorizedExtTrampoline(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a2, a3, a4, a5 };
+    const encoded_ptr: [*]u8 = @ptrFromInt(a0);
+    const encoded: []u8 = encoded_ptr[0..a1];
+
+    //var fbs = std.io.fixedBufferStream(encoded);
+    //const in = fbs.reader();
+    var in_r: std.Io.Reader = .fixed(encoded);
+    const alloc = param_heap.allocator();
+    var result: AuthParams = undefined;
+    var builder = mod_scale.Builder(AuthParams){ .in = &in_r, .instance = &result, .oalloc = alloc };
+    typeApply(AuthParams, &builder) catch {
+        return packPtrLen(@intFromPtr(&err_auth), @sizeOf(@TypeOf(err_auth)));
+    };
+    defer result.deinit(alloc);
+    // Pointer in a0, length in a1, matching the PolkaVM (u64, u64) ABI.
+    return packPtrLen(@intFromPtr(&ok_auth), @sizeOf(@TypeOf(ok_auth)));
+}
+
+const RefineExt = servicez.Export("refine_ext", 2, 2, &refineExtTrampoline);
+const ParamAllocExt = servicez.Export("param_alloc_ext", 1, 1, &paramAllocExtTrampoline);
+const IsAuthorizedExt = servicez.Export("is_authorized_ext", 2, 2, &isAuthorizedExtTrampoline);
+
 comptime {
-    if (!@import("builtin").is_test) {
-        servicez.exportExports(exports);
-        //        @export(&RefineExt.trampoline, .{ .name = "refine_ext_trampoline", .section = ".text.polkavm_exports.refine_ext", .linkage = .strong });
-        //        @export(&RefineExt.metadata, .{ .name = "refine_ext_METADATA", .section = ".polkavm_metadata", .linkage = .strong });
-        //
-        //        @export(&ParamAllocExt.trampoline, .{ .name = "param_alloc_ext_trampoline", .section = ".text.polkavm_exports.param_alloc_ext", .linkage = .strong });
-        //        @export(&ParamAllocExt.metadata, .{ .name = "param_alloc_ext_METADATA", .section = ".polkavm_metadata", .linkage = .strong });
-        //        @export(&IsAuthorizedExt.trampoline, .{ .name = "is_authorized_ext_trampoline", .section = ".text.polkavm_exports.is_authorized_ext", .linkage = .strong });
-        //        @export(&IsAuthorizedExt.metadata, .{ .name = "is_authorized_ext_METADATA", .section = ".polkavm_metadata", .linkage = .strong });
+    if (!builtin.is_test) {
+        servicez.Declarations(&.{ RefineExt, ParamAllocExt, IsAuthorizedExt });
     }
 }
 

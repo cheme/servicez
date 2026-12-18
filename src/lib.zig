@@ -86,109 +86,6 @@ pub fn externMetadataEnc(meta: ExternMetadata) ExternMetadataEnc(meta) {
     }
 }
 
-pub const ExportDef = struct {
-    T: type,
-    // TODO name from T. symbol?
-    name: []const u8,
-
-    fn meta(self: ExportDef) []const u8 {
-        //const name = @typeName(self.T);
-        const padding = if (riscv32) "" else "\n.4byte 0\n";
-        const version = "\n.byte 0x01";
-        //const s1 = "\n.8byte ";
-        const m = self.name ++ "_METADATA)";
-        const s2 = "\nauipc zero, %pcrel_hi(";
-        const t = self.name ++ "_trampoline)";
-
-        return version ++ s2 ++ m ++ padding ++ s2 ++ t ++ padding;
-    }
-};
-
-pub fn metaExports(exs: []const ExportDef) []const u8 {
-    var r: []const u8 = ".pushsection " ++ polkavm_export_section ++
-        \\,"Ra",@note
-        \\
-    ;
-    inline for (exs) |e| {
-        r = r ++ e.meta();
-    }
-
-    return r ++
-        \\
-        \\.popsection
-    ;
-}
-
-// TODO global new export:
-//                #[cfg(target_arch = "riscv64")]
-//                ::core::arch::global_asm!(
-//                    ".pushsection .polkavm_exports,\"Ra\",@note\n",
-//                    ".byte 1\n", // Version.
-//                    "auipc zero, %pcrel_hi({metadata})\n",
-//                    ".4byte 0\n",
-//                    "auipc zero, %pcrel_hi({function})\n",
-//                    ".4byte 0\n",
-//                    ".popsection\n",
-//                    metadata = sym METADATA,
-//                    function = sym trampoline,
-//                );
-
-pub fn metaImports2(exs: []const ExportDef) []const u8 {
-    // check unique indexes, expect small number of imports
-    comptime {
-        for (exs, 0..) |import1, i|
-            for (exs[i + 1 ..]) |import2|
-                if (@hasField(import1.T, "index") and @hasField(import2.T, "index") and import1.T.index == import2.T.index) @compileError("duplicated import index");
-    }
-    var r: []const u8 = ".pushsection " ++ polkavm_import_section ++
-        \\,"R",@note
-        \\
-    ;
-    inline for (exs) |e| {
-        r = r ++ e.meta();
-    }
-
-    return r ++
-        \\
-        \\.popsection
-    ;
-}
-
-pub fn metaImports(exs: []const ExportDef) []const u8 {
-    // check unique indexes, expect small number of imports
-    comptime {
-        for (exs, 0..) |import1, i|
-            for (exs[i + 1 ..]) |import2|
-                if (import1.T.index == import2.T.index) @compileError("duplicated import index");
-    }
-    var r: []const u8 = ".pushsection " ++ polkavm_import_section ++
-        \\,"R",@note
-        \\
-    ;
-    inline for (exs) |e| {
-        r = r ++ e.meta();
-    }
-
-    return r ++
-        \\
-        \\.popsection
-    ;
-}
-
-pub fn exportExports(exs: []const ExportDef) void {
-    inline for (exs) |e| {
-        @export(&e.T.trampoline, .{ .name = e.name ++ "_trampoline", .section = ".text.polkavm_exports" ++ e.name, .linkage = .strong });
-        @export(&e.T.metadata_enc, .{ .name = e.name ++ "_METADATA", .section = ".polkavm_metadata_dyn", .linkage = .strong });
-    }
-}
-
-pub fn exportImports(exs: []const ExportDef) void {
-    inline for (exs) |e| {
-        @export(&e.T.trampoline, .{ .name = e.name ++ "_trampoline", .section = ".text.polkavm_imports" ++ e.name, .linkage = .strong });
-        @export(&e.T.metadata_enc, .{ .name = e.name ++ "_METADATA", .section = ".polkavm_metadata_dyn", .linkage = .strong });
-    }
-}
-
 /// Minimal freestanding memory primitives; Zig static libraries do not bundle compiler_rt.
 /// Kept intrinsic-free so they never lower into a call to themselves.
 fn guestMemcpy(dest: ?[*]u8, src: ?[*]const u8, len: usize) callconv(.c) ?[*]u8 {
@@ -256,5 +153,137 @@ test "compact_integers_encoded_as_expected" {
         var in_read = std.Io.Reader.fixed(&buf);
         const r = try scale.CompactInt.decode(64, &in_read);
         try expectEqual(t[0], r);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Metaprogramming import/export API
+// ---------------------------------------------------------------------------
+
+/// Signature of every PVM trampoline: six input registers, packed two-register
+/// return value.
+pub const TrampolineFn = @Fn(
+    &.{ Reg, Reg, Reg, Reg, Reg, Reg },
+    &[_]std.lang.Type.Fn.ParamAttributes{ .{}, .{}, .{}, .{}, .{}, .{} },
+    ReturnTy,
+    std.lang.Type.Fn.Attributes{ .@"callconv" = std.lang.CallingConvention.c },
+);
+
+/// Calling convention used by trampolines (C ABI on the current target).
+pub const is_riscv = builtin.target.cpu.arch == .riscv64 or builtin.target.cpu.arch == .riscv32;
+
+/// Call a PVM import by symbol name through an inline `ecalli`.
+pub fn callImport(comptime name: []const u8, a0: Reg, a1: Reg, a2: Reg, a3: Reg, a4: Reg, a5: Reg) ReturnTy {
+    if (comptime is_riscv) {
+        return asm volatile (".insn r 0xb, 0, 0, zero, zero, zero\n\n.8byte " ++ name ++ "_METADATA\n\n"
+            : [ret] "={A0}" (-> ReturnTy),
+            : [a0] "{A0}" (a0),
+              [a1] "{A1}" (a1),
+              [a2] "{A2}" (a2),
+              [a3] "{A3}" (a3),
+              [a4] "{A4}" (a4),
+              [a5] "{A5}" (a5),
+            : .{ .t0 = true, .t1 = true, .t2 = true, .a1 = true, .a2 = true, .a3 = true, .a4 = true, .a5 = true });
+    }
+    return @intCast(@as(u128, a0) + a1 + a2 + a3 + a4 + a5);
+}
+
+/// Build the ABI struct type describing an import or export: the metadata
+/// symbol, its encoded metadata blob, the trampoline function pointer and the
+/// register counts. Generated with `@Struct` and `@Fn`.
+fn makeAbi(comptime name: []const u8, comptime input_regs: u8, comptime output_regs: u8, comptime trampoline: *const TrampolineFn) type {
+    const meta = externMetadataEnc(.{
+        .version = 1,
+        .flags = 0,
+        .symbol = name,
+        .input_regs = input_regs,
+        .output_regs = output_regs,
+        .index = null,
+    });
+    const meta_val: @TypeOf(meta) = meta;
+    const name_val: []const u8 = name;
+    const tramp_val: *const TrampolineFn = trampoline;
+    const in_val: u8 = input_regs;
+    const out_val: u8 = output_regs;
+    const field_names = [_][:0]const u8{ "metadata_symbol", "trampoline", "metadata_enc", "input_regs", "output_regs" };
+    const field_types = [_]type{ []const u8, *const TrampolineFn, @TypeOf(meta), u8, u8 };
+    const attrs = [_]std.lang.Type.Struct.FieldAttributes{
+        .{ .@"comptime" = true, .default_value_ptr = @ptrCast(&name_val) },
+        .{ .@"comptime" = true, .default_value_ptr = @ptrCast(&tramp_val) },
+        .{ .@"comptime" = true, .default_value_ptr = @ptrCast(&meta_val) },
+        .{ .@"comptime" = true, .default_value_ptr = @ptrCast(&in_val) },
+        .{ .@"comptime" = true, .default_value_ptr = @ptrCast(&out_val) },
+    };
+    return @Struct(.auto, null, &field_names, &field_types, &attrs);
+}
+
+/// ABI kind: import (`.polkavm_imports`) or export (`.polkavm_exports`).
+pub const AbiKind = enum { imp, exp };
+
+/// Generate an import type from only its name and register counts. The
+/// trampoline body calls `callImport`, and the returned type exposes
+/// `trampoline`, `metadata_enc`, `metadata_symbol`, `input_regs`,
+/// `output_regs` and `abi_kind`.
+pub fn Import(comptime name: []const u8, comptime in_regs: u8, comptime out_regs: u8) type {
+    const Impl = struct {
+        fn call(a0: Reg, a1: Reg, a2: Reg, a3: Reg, a4: Reg, a5: Reg) callconv(.c) ReturnTy {
+            return callImport(name, a0, a1, a2, a3, a4, a5);
+        }
+    };
+    const ABI = makeAbi(name, in_regs, out_regs, &Impl.call);
+    return selfRegister(name, .imp, ABI);
+}
+
+/// Generate an export type from only its name, register counts and target
+/// implementation function.
+pub fn Export(comptime name: []const u8, comptime in_regs: u8, comptime out_regs: u8, comptime impl: *const TrampolineFn) type {
+    const ABI = makeAbi(name, in_regs, out_regs, impl);
+    return selfRegister(name, .exp, ABI);
+}
+
+fn abiSection(comptime name: []const u8, comptime kind: AbiKind) []const u8 {
+    const section = if (kind == .imp) ".polkavm_imports" else ".polkavm_exports";
+    const flags = if (kind == .imp) "R" else "Ra";
+    const padding = if (riscv32) "" else "\n.4byte 0\n";
+    return ".pushsection " ++ section ++ ",\"" ++ flags ++ "\",@note\n" ++
+        "\n.byte 0x01" ++
+        "\nauipc zero, %pcrel_hi(" ++ name ++ "_METADATA)" ++ padding ++
+        "\nauipc zero, %pcrel_hi(" ++ name ++ "_trampoline)" ++ padding ++
+        "\n.popsection\n";
+}
+
+fn abiSymbols(comptime kind: AbiKind) []const u8 {
+    return if (kind == .imp) ".text.polkavm_imports" else ".text.polkavm_exports";
+}
+
+/// Wrap a generated ABI struct in a type that registers itself: when the
+/// returned type is referenced, its `comptime` block emits the note section
+/// entry and the exported trampoline + metadata symbols (skipped in native
+/// tests).
+fn selfRegister(comptime name: []const u8, comptime kind: AbiKind, comptime ABI: type) type {
+    return struct {
+        pub const abi: ABI = .{};
+        pub const metadata_symbol: []const u8 = abi.metadata_symbol;
+        pub const metadata_enc = abi.metadata_enc;
+        pub const trampoline = abi.trampoline;
+        pub const input_regs: u8 = abi.input_regs;
+        pub const output_regs: u8 = abi.output_regs;
+        pub const abi_kind: AbiKind = kind;
+
+        comptime {
+            if (!builtin.is_test) {
+                asm (abiSection(name, kind));
+                @export(trampoline, .{ .name = name ++ "_trampoline", .section = abiSymbols(kind) ++ name, .linkage = .strong });
+                @export(&metadata_enc, .{ .name = name ++ "_METADATA", .section = ".polkavm_metadata_dyn", .linkage = .strong });
+            }
+        }
+    };
+}
+
+/// Reference every generated declaration type so its self-registration
+/// comptime block runs. Call inside a `comptime` block.
+pub fn Declarations(comptime types: []const type) void {
+    for (types) |T| {
+        _ = T;
     }
 }

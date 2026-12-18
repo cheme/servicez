@@ -12,7 +12,6 @@ const Signature = Scheme.Signature;
 
 const ReturnTy = servicez.ReturnTy;
 const Reg = servicez.Reg;
-const ExternMetadata = servicez.ExternMetadata;
 
 pub const public_key_length: u32 = @intCast(PublicKey.encoded_length);
 pub const signature_length: u32 = @intCast(Signature.encoded_length);
@@ -46,171 +45,90 @@ fn verifyFromAddrs(pk_addr: u32, sig_addr: u32, msg_addr: u32, msg_len: u32, ctx
     return verifyRaw(pk, sig, sliceFromAddr(u8, msg_addr, msg_len), sliceFromAddr(u8, ctx_addr, ctx_len));
 }
 
-const PublicKeyLength = struct {
-    pub const metadata_symbol: []const u8 = "slh_dsa_public_key_length";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 0,
-        .output_regs = 1,
-        .index = null,
-    };
+fn publicKeyLength(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a0, a1, a2, a3, a4, a5 };
+    return public_key_length;
+}
 
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a0, a1, a2, a3, a4, a5 };
-        return public_key_length;
-    }
-};
+fn signatureLength(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a0, a1, a2, a3, a4, a5 };
+    return signature_length;
+}
 
-const SignatureLength = struct {
-    pub const metadata_symbol: []const u8 = "slh_dsa_signature_length";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 0,
-        .output_regs = 1,
-        .index = null,
-    };
+fn scratchPtr(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a0, a1, a2, a3, a4, a5 };
+    return @truncate(@intFromPtr(&scratch));
+}
 
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a0, a1, a2, a3, a4, a5 };
-        return signature_length;
-    }
-};
+fn scratchLen(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a0, a1, a2, a3, a4, a5 };
+    return @intCast(scratch_len);
+}
 
-const ScratchPtr = struct {
-    pub const metadata_symbol: []const u8 = "slh_dsa_scratch_ptr";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 0,
-        .output_regs = 1,
-        .index = null,
-    };
+fn verify(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    _ = .{ a4, a5 };
+    return verifyFromAddrs(@truncate(a0), @truncate(a1), @truncate(a2), @truncate(a3), 0, 0);
+}
 
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a0, a1, a2, a3, a4, a5 };
-        return @truncate(@intFromPtr(&scratch));
-    }
-};
+fn verifyWithContext(
+    a0: Reg,
+    a1: Reg,
+    a2: Reg,
+    a3: Reg,
+    a4: Reg,
+    a5: Reg,
+) callconv(.c) ReturnTy {
+    return verifyFromAddrs(@truncate(a0), @truncate(a1), @truncate(a2), @truncate(a3), @truncate(a4), @truncate(a5));
+}
 
-const ScratchLen = struct {
-    pub const metadata_symbol: []const u8 = "slh_dsa_scratch_len";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 0,
-        .output_regs = 1,
-        .index = null,
-    };
-
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a0, a1, a2, a3, a4, a5 };
-        return @intCast(scratch_len);
-    }
-};
-
-const Verify = struct {
-    pub const metadata_symbol: []const u8 = "slh_dsa_verify";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 4,
-        .output_regs = 1,
-        .index = null,
-    };
-
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        _ = .{ a4, a5 };
-        return verifyFromAddrs(@truncate(a0), @truncate(a1), @truncate(a2), @truncate(a3), 0, 0);
-    }
-};
-
-const VerifyWithContext = struct {
-    pub const metadata_symbol: []const u8 = "slh_dsa_verify_with_context";
-    pub const metadata_enc = servicez.externMetadataEnc(metadata);
-    const metadata = ExternMetadata{
-        .version = 1,
-        .flags = 0,
-        .symbol = metadata_symbol,
-        .input_regs = 6,
-        .output_regs = 1,
-        .index = null,
-    };
-
-    pub fn trampoline(
-        a0: Reg,
-        a1: Reg,
-        a2: Reg,
-        a3: Reg,
-        a4: Reg,
-        a5: Reg,
-    ) callconv(.c) ReturnTy {
-        return verifyFromAddrs(@truncate(a0), @truncate(a1), @truncate(a2), @truncate(a3), @truncate(a4), @truncate(a5));
-    }
-};
-
-const exports: []const servicez.ExportDef = &.{
-    .{ .T = PublicKeyLength, .name = "slh_dsa_public_key_length" },
-    .{ .T = SignatureLength, .name = "slh_dsa_signature_length" },
-    .{ .T = ScratchPtr, .name = "slh_dsa_scratch_ptr" },
-    .{ .T = ScratchLen, .name = "slh_dsa_scratch_len" },
-    .{ .T = Verify, .name = "slh_dsa_verify" },
-    .{ .T = VerifyWithContext, .name = "slh_dsa_verify_with_context" },
-};
+const PublicKeyLength = servicez.Export("slh_dsa_public_key_length", 0, 1, &publicKeyLength);
+const SignatureLength = servicez.Export("slh_dsa_signature_length", 0, 1, &signatureLength);
+const ScratchPtr = servicez.Export("slh_dsa_scratch_ptr", 0, 1, &scratchPtr);
+const ScratchLen = servicez.Export("slh_dsa_scratch_len", 0, 1, &scratchLen);
+const Verify = servicez.Export("slh_dsa_verify", 4, 1, &verify);
+const VerifyWithContext = servicez.Export("slh_dsa_verify_with_context", 6, 1, &verifyWithContext);
 
 // SLH-DSA verification keeps a full signature on the stack.
 const min_stack_size: u32 = 256 * 1024;
 
 comptime {
-    asm (servicez.metaExports(exports));
     if (!builtin.is_test) {
-        servicez.exportExports(exports);
+        servicez.Declarations(&.{ PublicKeyLength, SignatureLength, ScratchPtr, ScratchLen, Verify, VerifyWithContext });
         @export(&min_stack_size, .{
             .name = "slh_dsa_min_stack_size",
             .section = ".polkavm_min_stack_size",

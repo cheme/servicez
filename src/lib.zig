@@ -3,6 +3,7 @@ const builtin = @import("builtin");
 pub const scale = @import("scale.zig");
 pub const utils = @import("utils.zig");
 pub const jam = @import("jam.zig");
+pub const store = @import("store.zig");
 
 pub const zig_version_api = 1;
 pub const polkavm_export_section = ".polkavm_exports";

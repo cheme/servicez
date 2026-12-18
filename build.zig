@@ -158,6 +158,15 @@ pub fn build(b: *std.Build) void {
 
     const run_lib_unit_tests = b.addRunArtifact(lib_unit_tests);
 
+    const store_unit_tests = b.addTest(.{
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("src/store.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const run_store_unit_tests = b.addRunArtifact(store_unit_tests);
+
     const test_z_unit_tests = b.addTest(.{
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/guests/test_z.zig"),
@@ -234,6 +243,7 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&run_lib_unit_tests.step);
+    test_step.dependOn(&run_store_unit_tests.step);
     test_step.dependOn(&run_test_z_unit_tests.step);
     test_step.dependOn(&run_prime_unit_tests.step);
     test_step.dependOn(&run_slh_dsa_unit_tests.step);

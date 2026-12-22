@@ -12,6 +12,7 @@ pub const polkavm_metadata_section = ".polkavm_metadata_dyn";
 pub const riscv32 = builtin.target.cpu.arch == .riscv32; // * 2 on riscv64
 pub const riscv64 = builtin.target.cpu.arch == .riscv64;
 
+// TODO @cheme is it not target.abi?
 pub const is_freestanding = builtin.target.os.tag == .freestanding;
 
 // TODO should be is_32 (not just riscv32)
@@ -89,10 +90,13 @@ pub fn externMetadataEnc(meta: ExternMetadata) ExternMetadataEnc(meta) {
 /// Minimal freestanding memory primitives; Zig static libraries do not bundle compiler_rt.
 /// Kept intrinsic-free so they never lower into a call to themselves.
 fn guestMemcpy(dest: ?[*]u8, src: ?[*]const u8, len: usize) callconv(.c) ?[*]u8 {
+    // TODO @cheme is it needed?
     @setRuntimeSafety(false);
+    // TODO @cheme is it needed?
     @disableIntrinsics();
     const d = dest orelse return dest;
     const s = src orelse return dest;
+    // TODO @cheme just use @memcpy
     var i: usize = 0;
     while (i < len) : (i += 1) d[i] = s[i];
     return dest;
@@ -103,6 +107,7 @@ fn guestMemset(dest: ?[*]u8, value: c_int, len: usize) callconv(.c) ?[*]u8 {
     @disableIntrinsics();
     const d = dest orelse return dest;
     const byte: u8 = @truncate(@as(c_uint, @bitCast(value)));
+    // TODO @cheme just use @memset
     var i: usize = 0;
     while (i < len) : (i += 1) d[i] = byte;
     return dest;
@@ -110,6 +115,11 @@ fn guestMemset(dest: ?[*]u8, value: c_int, len: usize) callconv(.c) ?[*]u8 {
 
 comptime {
     if (builtin.os.tag == .freestanding and !builtin.is_test) {
+        // TODO @cheme we only want those when called from the build pvm,
+        // should be declared in the guests code. TODO make an util that
+        // add these from the lib implementation depending on a comptime
+        // conf and that is always call from the guest as part of the
+        // main entrypoint/pvm declaration util from this servicez lib.
         @export(&guestMemcpy, .{ .name = "memcpy", .linkage = .strong });
         @export(&guestMemset, .{ .name = "memset", .linkage = .strong });
     }

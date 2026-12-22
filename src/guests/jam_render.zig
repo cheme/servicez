@@ -12,7 +12,7 @@ const OutputFormat = @import("example_format").OutputFormat;
 
 const Writer = std.Io.Writer;
 
-/// Host-provided scratch memory the host fills with jam-codec bytes.
+/// Scratch memory provided to host, to be filled with jam-codec bytes.
 const scratch_len: usize = 64 * 1024;
 var scratch: [scratch_len]u8 = undefined;
 
@@ -58,6 +58,8 @@ fn consoleWriter(buffer: []u8) Writer {
 /// Renders jam-codec `AuthParams` from `encoded` as TOML or JSON.
 /// Returns 0 on success, 1 for an invalid format, 2 for a decoding error,
 /// 3 for an output error.
+// TODO @cheme return an enum of differnt error and status, u32 is awkward
+// TODO @cheme rename to RenderAuth
 fn jamRenderExt(encoded: []const u8, format: OutputFormat) u32 {
     switch (format) {
         .toml, .json => {},

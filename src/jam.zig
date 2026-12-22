@@ -95,9 +95,11 @@ pub const WorkItem = struct {
     }
 };
 
+// TODO @cheme dsa primitives should be under example or guest too
 /// Signature size of the SLH-DSA-SHAKE-128f verifier guest.
 pub const slh_dsa_signature_length = 17088;
 
+// TODO @cheme dsa primitives should be under example or guest too
 /// Wrapper rendered by the signed jam-codec service: the encoded AuthParams
 /// followed by the raw SLH-DSA signature bytes.
 pub const SignedAuthParams = struct {
@@ -105,7 +107,9 @@ pub const SignedAuthParams = struct {
     signature: [slh_dsa_signature_length]u8,
 };
 
-/// JAM compact integer encoding (leading-ones prefix), as used by the Rust
+// TODO @cheme this should be under scale.zig: likely redundant with another impl or is
+// it the polkavm specific scheme?
+// /// JAM compact integer encoding (leading-ones prefix), as used by the Rust
 /// `jam-codec` crate. This differs from the legacy SCALE compact encoding in
 /// `scale.zig`.
 pub const CompactInt = struct {
@@ -159,15 +163,18 @@ pub const CompactInt = struct {
     }
 };
 
+// TODO @cheme under util
 fn isBoundedArray(comptime T: type) bool {
     return utils.isFnType(T, BoundedArray);
 }
 
+// TODO @cheme under util
 fn boundedArrayElem(comptime T: type) type {
     const field_types = @typeInfo(T).@"struct".field_types;
     return @typeInfo(field_types[0]).array.child;
 }
 
+// TODO @cheme under util
 fn isByteSeq(comptime T: type) bool {
     if (T == ArrayList(u8)) return true;
     switch (@typeInfo(T)) {
@@ -178,6 +185,7 @@ fn isByteSeq(comptime T: type) bool {
     return false;
 }
 
+// TODO @cheme under util
 fn isStruct(comptime T: type) bool {
     if (isBoundedArray(T)) return false;
     if (T == ArrayList(u8)) return false;
@@ -187,6 +195,7 @@ fn isStruct(comptime T: type) bool {
     };
 }
 
+// TODO @cheme under util
 fn isOptional(comptime T: type) bool {
     return switch (@typeInfo(T)) {
         .optional => true,
@@ -194,6 +203,7 @@ fn isOptional(comptime T: type) bool {
     };
 }
 
+// TODO @cheme under util
 fn isArrayContainer(comptime T: type) bool {
     if (isBoundedArray(T)) return !isByteSeq(T);
     return switch (@typeInfo(T)) {
@@ -202,10 +212,12 @@ fn isArrayContainer(comptime T: type) bool {
     };
 }
 
+// TODO @cheme under util
 fn structFieldCount(comptime T: type) comptime_int {
     return @typeInfo(T).@"struct".field_names.len;
 }
 
+// TODO @cheme those container, stato and output format under example for display to other format.
 const ContainerKind = enum { root, object, array };
 
 const Container = struct {
@@ -214,6 +226,8 @@ const Container = struct {
     seq_len: usize = 0,
 };
 
+// TODO @cheme ok for example only, is there a tests to check it errors properly if over this (even if test
+// have something clean).
 const max_render_depth = 16;
 
 /// Validate that `format` is an enum with `toml` and `json` variants and
@@ -246,6 +260,7 @@ const State = struct {
             .stack = undefined,
             .stack_len = 1,
         };
+        // TODO @cheme, likely root is useless (empty stack is root, maybe a bool to know if close, any may not worth three variant enum...).
         st.stack[0] = .{ .kind = .root, .first = true };
         return st;
     }
@@ -257,6 +272,7 @@ const State = struct {
     }
 
     fn writeIndent(self: *State, depth: usize) !void {
+        // TODO @cheme tab?
         for (0..depth) |_| try self.out.writeAll("  ");
     }
 
@@ -341,6 +357,7 @@ const State = struct {
         }
     }
 
+    // TODO @cheme confusing naming
     fn writeHexBytes(self: *State, size: usize) !void {
         try self.out.writeAll("\"0x");
         var buf: [64]u8 = undefined;
@@ -360,6 +377,8 @@ const State = struct {
     }
 };
 
+// TODO @cheme typeApply as initially written is not strictly scale, should put scale under a streamcodec directory and have this
+// api in the rout of streamcodec lib with scale being an impl and possibly those toml/json instead of being in example.
 /// Stream callback for `scale.typeApply`. It renders directly from the input
 /// reader to the output writer and never stores decoded data.
 fn Renderer(comptime T: type) type {
@@ -502,6 +521,7 @@ pub fn renderSigned(format: anytype, in: *std.Io.Reader, out: *std.Io.Writer) !v
     return renderType(SignedAuthParams, format, in, out);
 }
 
+// TODO @cheme move it to example output_format
 const TestFormat = enum { toml, json };
 
 test "compact int matches jam-codec encoding" {

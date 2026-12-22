@@ -30,6 +30,7 @@ const builtin = @import("builtin");
 const servicez = @import("servicez");
 const store = @import("example_store");
 
+// TODO @cheme use a proper enum...
 pub const STATUS_OK: u32 = 0;
 pub const STATUS_NOT_REGISTERED: u32 = 1;
 pub const STATUS_FUNCTION_NOT_FOUND: u32 = 2;
@@ -107,6 +108,7 @@ fn getFunctionPointer(pvm_name: []const u8, func_name: []const u8, bundle: []con
 /// stored root, and errors if it differs from the root used to check the
 /// proof in the prior refine call. Returns 0 on success, 1 on root mismatch,
 /// 2 if there is no recorded refine root, 3 on a host error.
+// TODO @cheme see rust version comments
 fn accumulate(new_root_ptr: u32) u32 {
     const store_status = HostStoreRoot.trampoline(new_root_ptr);
     if (store_status != STATUS_OK) return 3;

@@ -136,11 +136,13 @@ pub const MerkleTree = struct {
 };
 
 const Entry = struct {
+    // TODO @cheme allocated keys, could be some smallvec like impl
     key: []u8,
     value: Hash,
 };
 
 /// Full store used by hosts/tests: entries plus merkle tree, can produce proofs.
+/// TODO @cheme put allocator out (use as unmangaed, also allow two different alloc?).
 pub const Store = struct {
     allocator: Allocator,
     tree: MerkleTree,

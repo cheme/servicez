@@ -34,6 +34,7 @@ const ExternMetadata = servicez.ExternMetadata;
 const ReturnTy = servicez.ReturnTy;
 const Reg = servicez.Reg;
 
+// TODO @cheme use a proper enum...
 pub const STATUS_OK: u32 = 0;
 pub const STATUS_NOT_REGISTERED: u32 = 1;
 pub const STATUS_FUNCTION_NOT_FOUND: u32 = 2;
@@ -325,6 +326,7 @@ const GetFunctionPointer = struct {
     }
 };
 
+// TODO @cheme see rust version comments
 const Accumulate = struct {
     pub const metadata_symbol: []const u8 = "linking_accumulate";
     pub const metadata_enc = servicez.externMetadataEnc(metadata);

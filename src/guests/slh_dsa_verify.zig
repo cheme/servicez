@@ -34,6 +34,7 @@ fn verifyRaw(
     return 1;
 }
 
+// TODO @cheme should be in servicez util
 fn sliceFromAddr(comptime T: type, addr: u32, len: u32) []const T {
     if (len == 0) return &.{};
     const ptr: [*]const T = @ptrFromInt(@as(usize, addr));

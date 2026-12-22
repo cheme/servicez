@@ -14,7 +14,7 @@ const ReturnTy = servicez.ReturnTy;
 const Reg = servicez.Reg;
 const Writer = std.Io.Writer;
 
-/// Host-provided scratch memory the host fills with jam-codec bytes.
+/// Scratch memory provided to host, to be filled with jam-codec bytes.
 const scratch_len: usize = 64 * 1024;
 var scratch: [scratch_len]u8 = undefined;
 
@@ -25,7 +25,7 @@ const WriteConsoleData = struct {
         .version = 1,
         .flags = 0,
         .symbol = metadata_symbol,
-        .input_regs = 3,
+        .input_regs = 3, // TODO @cheme should be four
         .output_regs = 0,
         .index = null,
     };
@@ -119,6 +119,7 @@ const JamRenderExt = struct {
         a5: Reg,
     ) callconv(.c) ReturnTy {
         _ = .{ a3, a4, a5 };
+        // TODO @cheme return an enum casted to reg, this is terrible (get at least proper error codes).
         if (a2 > std.math.maxInt(u32)) return 1;
         const format = jam.OutputFormat.fromInt(@intCast(a2)) orelse return 1;
 
@@ -131,6 +132,9 @@ const JamRenderExt = struct {
         var in_reader = std.Io.Reader.fixed(encoded);
         var out_buf: [256]u8 = undefined;
         var out_writer = consoleWriter(&out_buf);
+        // TODO render should be generic over its imp aka current renderType, this render function need to be
+        // rename to renderAuth. Generally , the service should have type as param, and type be a schema, probably
+        // simpler here to just rename render to renderAuth.
         jam.render(format, &in_reader, &out_writer) catch return 2;
         out_writer.flush() catch return 3;
         return 0;

@@ -33,12 +33,13 @@ pub const ExternMetadata = struct {
     input_regs: u8,
     output_regs: u8,
     index: ?u32 = null,
+    extras: []const u8,
 };
 
-pub fn ExternMetadataEnc(em: ExternMetadata) type {
-    if (em.version != 1) @compileError("Unsuported dynamic metadata version");
+pub fn ExternMetadataEnc(meta: ExternMetadata) type {
+    if (meta.version != 1) @compileError("Unsuported dynamic metadata version");
     return extern struct {
-        pub const encoded_size = 1 + 4 + 4 + em.symbol.len + 1 + 1 + 1 + if (em.index != null) 4 else 0;
+        pub const encoded_size = 1 + 4 + 4 + meta.symbol.len + 1 + 1 + 1 + if (meta.index != null) 4 else 0 + 4 + meta.extras.len;
         data: [encoded_size]u8,
     };
 }
@@ -84,6 +85,16 @@ pub fn externMetadataEnc(meta: ExternMetadata) ExternMetadataEnc(meta) {
         } else {
             data[d_ix] = 0;
         }
+        const el: [4]u8 = @bitCast(@as(u32, @intCast(meta.extras.len)));
+        for (d_ix..d_ix + 4) |i| {
+            data[i] = el[i - d_ix];
+        }
+        d_ix += 4;
+        for (d_ix..d_ix + meta.extras.len) |i| {
+            data[i] = meta.extras[i - d_ix];
+        }
+        d_ix += meta.extras.len;
+
         return .{ .data = data };
     }
 }
@@ -592,6 +603,7 @@ fn registerAbi(comptime name: []const u8, comptime is_import: bool, comptime inp
         .input_regs = input_regs,
         .output_regs = output_regs,
         .index = null,
+        .extras = &.{},
     });
     return struct {
         pub const metadata_symbol: []const u8 = name;

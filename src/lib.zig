@@ -43,6 +43,7 @@ pub fn ExternMetadataEnc(em: ExternMetadata) type {
     };
 }
 
+// TODO @cheme just have the scale api codec for only binary and use it for ExternMetadata type
 pub fn externMetadataEnc(meta: ExternMetadata) ExternMetadataEnc(meta) {
     comptime {
         if (meta.version != 1) @compileError("Unsuported dynamic metadata version");
@@ -131,6 +132,7 @@ pub const ConsoleStream = enum(u2) {
     stderr = 2,
 };
 
+// TODO @cheme test at end of file or its own one
 test "compact_integers_encoded_as_expected" {
     const expectEqual = std.testing.expectEqual;
     const expect = std.testing.expect;
@@ -170,6 +172,12 @@ test "compact_integers_encoded_as_expected" {
 // Metaprogramming import/export API
 // ---------------------------------------------------------------------------
 
+// TODO @cheme rename scalar to single, void to none.
+// TODO @cheme likely we want to split scalar/wide.
+// want an enum of how to encode a type in a register,
+// currently this makes little sense -> reg_alinged(nb), byte_aligned(nb), bit_aligned(nb), likely
+// not an enum but three coomptime field is better then define a reg mapping layout that would drive
+// trampoline generation. This for any types.
 const TypeKind = enum { void, scalar, wide, slice };
 
 fn typeKind(comptime T: type) TypeKind {
@@ -206,6 +214,7 @@ pub fn registerCount(comptime T: type) u8 {
     };
 }
 
+// TODO @cheme primitiveToOneReg returning opt Reg and matching if possible from type first.
 fn scalarToReg(comptime T: type, value: T) Reg {
     return switch (@typeInfo(T)) {
         .bool => @intFromBool(value),
@@ -233,6 +242,7 @@ fn scalarToReg(comptime T: type, value: T) Reg {
     };
 }
 
+// TODO @cheme todo naming don t like scalar
 fn regToScalar(comptime T: type, r: Reg) T {
     return switch (@typeInfo(T)) {
         .bool => r != 0,
@@ -258,7 +268,10 @@ fn regToScalar(comptime T: type, r: Reg) T {
     };
 }
 
+// TODO rewrit wide, allows larger than 2 Reg and same code path for one Reg.
 fn wideToRegs(comptime T: type, value: T) [2]Reg {
+    // TODO @cheme avoid using a Int when we want just a bit buffer... actually rather
+    // convenient indeed.
     const U = @Int(.unsigned, @bitSizeOf(T));
     const u: U = @bitCast(value);
     const shift: std.math.Log2Int(U) = @intCast(@bitSizeOf(Reg));
@@ -283,6 +296,7 @@ fn regsToSlice(comptime T: type, ptr_reg: Reg, len_reg: Reg) T {
     if (len == 0) {
         return if (comptime info.attrs.@"const") &.{} else @constCast(&[_]E{});
     }
+    // TODO @cheme going by usize is dirty, it assimilate ptr len with arch len...
     const ptr: [*]const E = @ptrFromInt(@as(usize, @intCast(ptr_reg)));
     const s = ptr[0..len];
     return if (comptime info.attrs.@"const") s else @constCast(s);
@@ -329,9 +343,13 @@ fn signatureRegs(comptime F: type) struct { in: u8, out: u8 } {
     return .{ .in = in_regs, .out = registerCount(info.return_type.?) };
 }
 
+// TODO @cheme "logic" is not ok naming, just have function for zig. An trampoline
+// or interface or whatever when Reg.
 /// Canonicalize a logic function type into an `@Fn` type with the default Zig
 /// calling convention. Logic functions never use `callconv(.c)`; only the
 /// generated trampolines do.
+/// TODO @cheme this function makes no sense at this point (just recreting a fn).
+/// could only be something like sanitize.
 fn LogicFn(comptime Sig: type) type {
     const info = switch (@typeInfo(Sig)) {
         .@"fn" => |f| f,
@@ -349,13 +367,18 @@ fn LogicFn(comptime Sig: type) type {
 }
 
 /// Raw PVM trampoline signature with exactly `in_regs` register parameters.
+// TODO @cheme, should just be the fix prototype, no need for var one. Should not need this.
 fn rawTrampolineType(comptime in_regs: u8) type {
     const params: [in_regs]type = @splat(Reg);
     const attrs: [in_regs]std.lang.Type.Fn.ParamAttributes = @splat(.{});
     return @Fn(&params, &attrs, ReturnTy, .{ .@"callconv" = std.lang.CallingConvention.c });
 }
 
+// TODO @cheme anytype not needed, we just expect a struct of n type from params, easy to build. : std.meta.ArgsTuple(F
+// But not really needed function,
+// TODO [6]Reg as a type alias
 fn packArgs(comptime params: []const type, args: anytype) [6]Reg {
+    // TODO @cheme uninit should be fine
     var regs: [6]Reg = @splat(0);
     comptime var index: usize = 0;
     inline for (params, 0..) |T, i| {
@@ -382,6 +405,7 @@ fn packArgs(comptime params: []const type, args: anytype) [6]Reg {
     return regs;
 }
 
+// TODO [6]Reg as a type alias
 fn unpackArgs(comptime F: type, regs: [6]Reg) std.meta.ArgsTuple(F) {
     const params = paramTypes(F);
     var args: std.meta.ArgsTuple(F) = undefined;
@@ -410,6 +434,7 @@ fn callRawImport(comptime name: []const u8, comptime in_regs: u8, regs: [6]Reg) 
     if (comptime riscv32 or riscv64) {
         const Raw = rawTrampolineType(in_regs);
         const tramp: *const Raw = @extern(*const Raw, .{ .name = name ++ "_trampoline" });
+        // TODO still not sure if we want to call with less params or not
         return switch (in_regs) {
             0 => tramp(),
             1 => tramp(regs[0]),
@@ -421,6 +446,8 @@ fn callRawImport(comptime name: []const u8, comptime in_regs: u8, regs: [6]Reg) 
             else => unreachable,
         };
     }
+    // TODO @cheme else unreachable or have a global with all define or whatever, pass a native resolve import?
+    // TODO @cheme very questionable native strat bellow, just would silence error... -> remove
     // Native tests have no PVM host: return a deterministic sum so tests can
     // still exercise the typed trampoline's argument packing.
     return @as(ReturnTy, regs[0]) + @as(ReturnTy, regs[1]) + @as(ReturnTy, regs[2]) +
@@ -428,6 +455,8 @@ fn callRawImport(comptime name: []const u8, comptime in_regs: u8, regs: [6]Reg) 
 }
 
 /// Generate a typed import trampoline with the exact `@Fn` signature `F`.
+// TODO @cheme no need to generate: single prototype with 6 registers.. keep it simple
+// TODO well actually having right size, why not.
 fn ImportImpl(comptime name: []const u8, comptime F: type) type {
     const params = paramTypes(F);
     const Ret = @typeInfo(F).@"fn".return_type.?;
@@ -479,6 +508,8 @@ fn ImportImpl(comptime name: []const u8, comptime F: type) type {
     };
 }
 
+// TODO @cheme useless or bad function, just pass variadic len Reg, if we reduce
+// number of Reg in proto let s do it properly.
 fn invokeExport(comptime F: type, comptime impl: *const F, regs: [6]Reg) ReturnTy {
     const args = unpackArgs(F, regs);
     const result = @call(.auto, impl, args);
@@ -551,6 +582,8 @@ fn importTrampolineAsm(comptime name: []const u8) []const u8 {
 
 /// Emit the note section entry and exported metadata/trampoline symbols for a
 /// generated import or export (skipped in native tests).
+// TODO @cheme fn returning type should start uppercase...
+// TODO @cheme replace is_import by an enum
 fn registerAbi(comptime name: []const u8, comptime is_import: bool, comptime input_regs: u8, comptime output_regs: u8, comptime tramp_ptr: anytype) type {
     const meta = externMetadataEnc(.{
         .version = 1,
@@ -566,19 +599,15 @@ fn registerAbi(comptime name: []const u8, comptime is_import: bool, comptime inp
         comptime {
             if (!builtin.is_test) {
                 const padding = if (riscv32) "" else "\n.4byte 0\n";
+                const section = if (is_import) polkavm_import_section else polkavm_export_section;
+                asm (".pushsection " ++ section ++ ",\"Ra\",@note\n" ++
+                        "\n.byte 0x01" ++
+                        "\nauipc zero, %pcrel_hi(" ++ name ++ "_METADATA)" ++ padding ++
+                        "\nauipc zero, %pcrel_hi(" ++ name ++ "_trampoline)" ++ padding ++
+                        "\n.popsection\n");
                 if (is_import) {
                     asm (importTrampolineAsm(name));
-                    asm (".pushsection " ++ polkavm_import_section ++ ",\"R\",@note\n" ++
-                            "\n.byte 0x01" ++
-                            "\nauipc zero, %pcrel_hi(" ++ name ++ "_METADATA)" ++ padding ++
-                            "\nauipc zero, %pcrel_hi(" ++ name ++ "_trampoline)" ++ padding ++
-                            "\n.popsection\n");
                 } else {
-                    asm (".pushsection " ++ polkavm_export_section ++ ",\"Ra\",@note\n" ++
-                            "\n.byte 0x01" ++
-                            "\nauipc zero, %pcrel_hi(" ++ name ++ "_METADATA)" ++ padding ++
-                            "\nauipc zero, %pcrel_hi(" ++ name ++ "_trampoline)" ++ padding ++
-                            "\n.popsection\n");
                     @export(tramp_ptr, .{ .name = name ++ "_trampoline", .linkage = .strong });
                 }
                 @export(&metadata_enc, .{ .name = name ++ "_METADATA", .section = ".polkavm_metadata_dyn", .linkage = .strong });
@@ -609,6 +638,7 @@ pub fn Import(comptime name: []const u8, comptime Sig: type) type {
         pub const trampoline = &Impl.call;
         pub const metadata_symbol: []const u8 = name;
         pub const metadata_enc = ABI.metadata_enc;
+        // TODO @cheme remove this field or the two previous one, redundant
         pub const abi = ABI;
     };
 }
@@ -639,16 +669,19 @@ pub fn Export(comptime name: []const u8, comptime impl: anytype) type {
     const tramp = exportTrampoline(counts.in, E);
     const ABI = registerAbi(name, false, counts.in, counts.out, tramp);
     return struct {
+        // TODO @cheme likely useless -> rem
         pub const logic = impl;
         pub const trampoline = tramp;
         pub const metadata_symbol: []const u8 = name;
         pub const metadata_enc = ABI.metadata_enc;
+        // TODO @cheme remove this field or the two previous one, redundant
         pub const abi = ABI;
     };
 }
 
 /// Reference every generated declaration type so its self-registration
 /// comptime block runs. Call inside a `comptime` block.
+// TODO @cheme zig style naming should not be starting with uppercase...
 pub fn Declarations(comptime types: []const type) void {
     for (types) |T| {
         _ = T;

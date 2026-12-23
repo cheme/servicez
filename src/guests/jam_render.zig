@@ -28,6 +28,7 @@ const WriteConsoleData = struct {
         .input_regs = 3, // TODO @cheme should be four
         .output_regs = 0,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -105,6 +106,7 @@ const JamRenderExt = struct {
         .input_regs = 3,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     /// a0 = pointer to jam-codec bytes, a1 = byte length, a2 = output format
@@ -151,6 +153,7 @@ const JamRenderSignedExt = struct {
         .input_regs = 3,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     /// a0 = pointer to jam-codec bytes of SignedAuthParams (AuthParams
@@ -193,6 +196,7 @@ const ScratchPtr = struct {
         .input_regs = 0,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -218,6 +222,7 @@ const ScratchLen = struct {
         .input_regs = 0,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(

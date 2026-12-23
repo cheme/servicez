@@ -49,6 +49,7 @@ const GetThirdNumber = struct {
         .input_regs = 0,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
     // TODO should use @export like for exports.
     pub noinline fn trampoline(
@@ -112,6 +113,7 @@ const GetFourthNumber = struct {
         .input_regs = 1,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
     pub noinline fn trampoline(
         a0: Reg,
@@ -143,6 +145,7 @@ const AddNumbers = struct {
         .input_regs = 2,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -180,6 +183,7 @@ const AddRemNumbers = struct {
         .input_regs = 2,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(

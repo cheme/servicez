@@ -118,6 +118,7 @@ const RefineExt = struct {
         .input_regs = 2,
         .output_regs = 2,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -143,6 +144,7 @@ const AccumulateExt = struct {
         .input_regs = 2,
         .output_regs = 2,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(

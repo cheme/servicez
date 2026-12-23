@@ -57,6 +57,7 @@ const PublicKeyLength = struct {
         .input_regs = 0,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -82,6 +83,7 @@ const SignatureLength = struct {
         .input_regs = 0,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -107,6 +109,7 @@ const ScratchPtr = struct {
         .input_regs = 0,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -132,6 +135,7 @@ const ScratchLen = struct {
         .input_regs = 0,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -157,6 +161,7 @@ const Verify = struct {
         .input_regs = 4,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -182,6 +187,7 @@ const VerifyWithContext = struct {
         .input_regs = 6,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(

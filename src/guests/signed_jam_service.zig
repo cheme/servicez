@@ -27,6 +27,7 @@ const SlhDsaVerify = struct {
         .input_regs = 4,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -59,6 +60,7 @@ const JamRenderSignedExt = struct {
         .input_regs = 3,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -98,6 +100,7 @@ const ScratchPtr = struct {
         .input_regs = 0,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -123,6 +126,7 @@ const ScratchLen = struct {
         .input_regs = 0,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -148,6 +152,7 @@ const ServiceVerify = struct {
         .input_regs = 4,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -174,6 +179,7 @@ const ServiceRenderSigned = struct {
         .input_regs = 3,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -200,6 +206,7 @@ const ServiceVerifyAndRender = struct {
         .input_regs = 6,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     /// a0..a2 = pk/sig/msg pointers, a3 = msg_len in low 32 bits and format in

@@ -66,6 +66,7 @@ const HostRegisterPvm = struct {
         .input_regs = 3,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -98,6 +99,7 @@ const HostGetFunctionPointer = struct {
         .input_regs = 4,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -130,6 +132,7 @@ const HostStoreRoot = struct {
         .input_regs = 1,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -162,6 +165,7 @@ const HostGetStoredRoot = struct {
         .input_regs = 1,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -204,6 +208,7 @@ const ScratchPtr = struct {
         .input_regs = 0,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -229,6 +234,7 @@ const ScratchLen = struct {
         .input_regs = 0,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -254,6 +260,7 @@ const RegisterPvm = struct {
         .input_regs = 3,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     /// a0 = blob name pointer, a1 = blob name length, a2 = out pointer where
@@ -282,6 +289,7 @@ const GetFunctionPointer = struct {
         .input_regs = 6,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     /// Refine path. a0 = blob name pointer, a1 = blob name length,
@@ -337,6 +345,7 @@ const Accumulate = struct {
         .input_regs = 1,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     /// Accumulate path. a0 = pointer to the new root returned by registration.

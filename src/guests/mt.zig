@@ -138,6 +138,7 @@ const MainExt = struct {
         .input_regs = 0,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 };
 
@@ -153,6 +154,7 @@ const WriteConsoleData = struct {
         .input_regs = 3,
         .output_regs = 0,
         .index = null,
+        .extras = &.{},
     };
     pub fn trampoline(
         stream: Reg,

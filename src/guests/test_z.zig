@@ -111,6 +111,7 @@ const RefineExt = struct {
         .input_regs = 2,
         .output_regs = 2,
         .index = null,
+        .extras = &.{},
     };
 };
 
@@ -124,6 +125,7 @@ const ParamAllocExt = struct {
         .input_regs = 1,
         .output_regs = 1,
         .index = null,
+        .extras = &.{},
     };
 
     pub fn trampoline(
@@ -150,6 +152,7 @@ const IsAuthorizedExt = struct {
         .input_regs = 2,
         .output_regs = 2,
         .index = null,
+        .extras = &.{},
     };
 
     // 1 compact is 0 as type and 1 << 2 (type on 2 bit
